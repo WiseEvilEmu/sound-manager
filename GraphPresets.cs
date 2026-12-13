@@ -77,7 +77,7 @@ partial class Mixer {
    curves.DropDownItems.Add(item);
   }
   choices.Items.Add(curves);
-  choices.Items.Add("Stop active preset",null,(s,e)=>{Stop();graph.Notify(status);}).Enabled=running!=null;
+  choices.Items.Add("Stop active preset",null,(s,e)=>{Stop();graph.Notify(status);}).Enabled=running!=null||recallLevels||manualLevels.Count>0;
   choices.Items.Add(new ToolStripSeparator());
   choices.Items.Add("Rename preset…",null,(s,e)=>BeginInvoke((Action)(()=>Run(RenamePreset))));
   var delete=choices.Items.Add("Delete preset…",null,(s,e)=>BeginInvoke((Action)(()=>Run(Remove))));
@@ -98,7 +98,7 @@ partial class Mixer {
   levels.DropDownItems.Add(new ToolStripSeparator());
   foreach(var channel in draft.Channels.OrderBy(c=>c.Name)){
    var item=new ToolStripMenuItem(channel.Name.Replace("&","&&")){Checked=channel.Include};
-   item.Click+=(s,e)=>{channel.Include=!channel.Include;dirty=true;};
+   item.Click+=(s,e)=>{channel.Include=!channel.Include;dirty=true;PublishLevels();};
    levels.DropDownItems.Add(item);
   }
   return levels;
@@ -136,6 +136,7 @@ partial class Mixer {
  }
  void RecordRoute(Port node,Port sink){
   var c=GetOrAddChannel(draft,node.Name,Gain(node.Volume),node.Muted);
+  bool reconnect=c.Detached;
   c.RouteId=sink==null?"":sink.Id;
   c.Detached=false;
   node.ObservedDefault=false;
@@ -146,12 +147,23 @@ partial class Mixer {
    var active=running.Channels.Find(x=>Same(x.Name,c.Name));
    if(active!=null)active.RouteId=c.RouteId;
   }
+  if(reconnect){
+   c.Muted=node.Muted=false;
+   manualLevels.Add(c.Name);
+   PublishLevels();
+   SetSessionMute(c.Name,false);
+   if(running!=null&&Same(running.Name,draft.Name)){
+    running.Channels.RemoveAll(x=>Same(x.Name,c.Name));
+    running.Channels.Add(c.Copy());
+   }
+  }
  }
  partial void CaptureWires(Preset preset){
   // Explicit drags, queued connections and monitor sends are already in the draft.
   // Also remember visible Windows sessions without converting the default to a pin.
   foreach(var n in applications.Values){
    if(n.Hidden||n.Detached||Same(n.Name,"System sounds"))continue;
+   if(HasDefaults&&Inherits(n))continue;
    string route="";
    if(n.Routes.Count==1){
     Port dest;
@@ -173,6 +185,7 @@ partial class Mixer {
  }
  void RestoreStartupWires(){
   inputRecallEnabled=draft.DeviceId==Audio.Current(1);
+  defaultsEnabled=inputRecallEnabled;
   if(!inputRecallEnabled){
    graph.Notify("No preset matches the current output. Choose a preset to restore connections.");return;
   }
@@ -202,12 +215,19 @@ partial class Mixer {
   if(missing.Count>0)routeError="Some settings could not be restored. Check "+string.Join(", ",missing)+".";
  }
  void RestoreAppWires(Preset preset,List<string> missing){
-  foreach(var n in applications.Values){n.Disconnect();n.Detached=false;}
+  var previous=new HashSet<string>(managedRoutes,StringComparer.OrdinalIgnoreCase);
+  managedRoutes.Clear();
+  foreach(var n in applications.Values.Where(x=>x.Detached))ReleaseDisconnect(n);
+  defaultsEnabled=true;routedDefaults.Clear();defaultLevels.Clear();
+  recallLevels=true;manualLevels.Clear();PublishLevels();
+  foreach(var n in applications.Values){n.Disconnect();n.Detached=false;n.Inherited=false;}
   // Cancel stale queued assignments before scanning for newly active apps.
   ScanSessions();
   foreach(var c in preset.Channels){
    var node=AppNode(c.Name);
-   node.Detached=c.Detached&&node.Muted;
+   if(node.Inherited)continue;
+   node.Detached=c.Detached;
+   if(node.Detached)continue;
    if(Same(c.Name,"System sounds"))continue;
    if(c.RouteId!=null)node.IdleTarget=c.RouteId==""?preset.DeviceId:c.RouteId;
    foreach(string id in c.ExtraOutputs){
@@ -217,13 +237,13 @@ partial class Mixer {
   }
   // Only reset assignments previously managed by this editor.
   var assignments=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-  var previous=new HashSet<string>(managedRoutes,StringComparer.OrdinalIgnoreCase);
   foreach(var name in previous)assignments[name]="";
   foreach(var c in preset.Channels.Where(x=>x.RouteId!=null))assignments[c.Name]=c.RouteId;
-  managedRoutes.Clear();
   foreach(var entry in assignments){
    if(Same(entry.Key,"System sounds"))continue;
    var node=AppNode(entry.Key);
+   if(node.Detached)continue;
+   if(node.Inherited&&preset.Defaults.RouteId!=null)continue;
    Port destination=null;
    if(entry.Value!=""){
     managedRoutes.Add(entry.Key);
@@ -231,7 +251,6 @@ partial class Mixer {
      node.Requested=entry.Value;node.Queued=true;missing.Add(node.Name);continue;
     }
    }
-   if(node.Detached)continue;
    if(destination==null&&!previous.Contains(node.Name)&&node.Routes.SetEquals(new[]{preset.DeviceId}))continue;
    if(!SetRoute(node,destination))missing.Add(node.Name);
    else if(destination==null&&node.Requested==null)node.Queued=true;

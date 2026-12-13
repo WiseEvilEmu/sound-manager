@@ -13,6 +13,11 @@ public class Channel:Level {
  public string RouteId;
  public bool Detached;
  public List<string> ExtraOutputs=new List<string>();
+ public Channel Copy(){
+  var copy=(Channel)MemberwiseClone();
+  copy.ExtraOutputs=new List<string>(ExtraOutputs);
+  return copy;
+ }
 }
 public class DeviceLevel:Level {public string Id;}
 public class InputRoute {
@@ -51,6 +56,8 @@ public class Preset {
  public Level Master;
  public List<DeviceLevel> Outputs=new List<DeviceLevel>();
  public List<Channel> Channels=new List<Channel>();
+ public Channel Defaults=new Channel{Value=25};
+ public bool DefaultMuteSet;
  public Preset Copy(){
   var p=(Preset)MemberwiseClone();
   p.InputRoutes=InputRoutes.Select(x=>x.Copy()).ToList();
@@ -58,7 +65,8 @@ public class Preset {
   p.Groups=Groups.Select(g=>g.Copy()).ToList();
   p.InputGains=InputGains.Select(x=>new InputGain{Id=x.Id,Db=x.Db}).ToList();
   p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
-  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,Detached=c.Detached,ExtraOutputs=new List<string>(c.ExtraOutputs),Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
+  p.Channels=Channels.Select(c=>c.Copy()).ToList();
+  p.Defaults=Defaults.Copy();
   return p;
  }
 }
@@ -145,7 +153,7 @@ partial class Mixer:Form {
     saved.Include=true;saved.Muted=c.Muted;saved.Value=c.Value;
    }
    status=failed>0?c.Name+" could not update every session. Check Windows mixer.":
-    changed==0?c.Name+" has no audio session. Start playback and apply the preset.":
+    changed==0?c.Name+" is idle. The next session will use this setting. Save to keep it.":
     c.Name+" updated live. Save to keep these settings.";
    return changed>0&&failed==0;
   }catch(Exception ex){status=c.Name+" could not update. "+ex.Message;return false;}
@@ -245,13 +253,15 @@ partial class Mixer:Form {
   status="Deleted "+p.Name+". Selected "+select.Name+" without changing playback.";
   PresetNotice(status);
  }
+ partial void PauseLevels();
  void Stop(){
+  PauseLevels();
   timer.Stop();running=null;seen.Clear();status="Playback stays as it is. New sessions will keep their own levels.";
  }
  void Sync(){
   if(Audio.Current(1)!=running.DeviceId){Stop();status="Default output changed. Monitoring stopped.";return;}
   var now=new HashSet<string>();
-  foreach(var group in running.Channels.Where(x=>x.Include).GroupBy(x=>string.IsNullOrEmpty(x.RouteId)?running.DeviceId:x.RouteId)){
+  foreach(var group in running.Channels.Where(x=>x.Include&&!x.Detached).GroupBy(x=>string.IsNullOrEmpty(x.RouteId)?running.DeviceId:x.RouteId)){
    if(group.Key!=running.DeviceId&&!Audio.Outputs().Exists(d=>d.Id==group.Key))continue;
    Audio.Visit(group.Key,(name,id,v)=>{
     var c=group.FirstOrDefault(x=>Same(x.Name,name));

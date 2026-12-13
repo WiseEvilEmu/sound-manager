@@ -51,7 +51,7 @@ partial class Mixer {
  }
  readonly Dictionary<SourceGroup,Port> groupNodes=new Dictionary<SourceGroup,Port>();
  static bool Matches(GroupMember m,Port n){return m.Input==n.Input&&Same(m.Id,n.Id);}
- static bool Adjustable(Port n){return !n.Unavailable&&(!n.Input||n.Monitoring);}
+ static bool Adjustable(Port n){return !n.Detached&&!n.Unavailable&&(!n.Input||n.Monitoring);}
  void ArrangeGroups(){
   foreach(var old in groupNodes.Keys.Except(draft.Groups).ToList())groupNodes.Remove(old);
   var grouped=new List<Port>();
@@ -73,6 +73,7 @@ partial class Mixer {
    grouped.Add(node);
   }
   graph.Groups=grouped;
+  ArrangeDefaults();
   graph.Arrange(applications.Values,microphones.Values,endpoints.Values);
  }
  static void Summarize(Port node){
@@ -212,6 +213,12 @@ sealed partial class Patchbay {
   var result=new List<Port>();
   var hidden=new HashSet<Port>();
   foreach(var n in all)n.Child=false;
+  if(Defaults!=null){
+   foreach(var member in Defaults.Members){
+    hidden.Add(member);
+    if(Defaults.Group.Expanded&&!member.Hidden){member.Child=true;result.Add(member);}
+   }
+  }
   foreach(var group in Groups){
    if(group.Members.All(m=>m.Hidden))continue;
    result.Add(group);
@@ -229,6 +236,6 @@ sealed partial class Patchbay {
   int y=Mute(n).Top-3;
   T(g,(n.Group.Expanded?"▼  ":"▶  ")+n.Name,bold,mint,r.X+15,y,117,30);
   T(g,n.Members.Count.ToString(),mono,sub,r.X+133,y,28,30,true);
-  Chip(g,EditButton(n),"Edit",false);
+  Chip(g,EditButton(n),n==Defaults?"Apps":"Edit",false);
  }
 }

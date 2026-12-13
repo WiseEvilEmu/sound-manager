@@ -16,6 +16,7 @@ sealed partial class Port {
  public IEnumerable<string> Assigned{
   get{
    if(Detached)return Enumerable.Empty<string>();
+   if(IsDefaults)return Routes.Union(Extras).Union(Members.Where(n=>n.Name=="System sounds").SelectMany(n=>n.Assigned));
    if(Members!=null)return Members.SelectMany(m=>m.Assigned).Distinct();
    string target=Requested??(Routes.Count==0?IdleTarget:null);
    return (target==null?Routes.AsEnumerable():new[]{target}).Union(Extras);
@@ -38,6 +39,40 @@ sealed partial class Port {
  }
 }
 partial class Mixer {
+ // Windows always has a playback endpoint. A missing last wire is a persistent
+ // session mute, independent of whether the app currently has any sessions.
+ void DisconnectApp(Port n){
+  n.ClearCopies();
+  n.Detached=true;n.Muted=true;n.Inherited=false;
+  reconnected.Remove(n.Name);
+  n.IdleTarget=n.Requested=null;n.Queued=n.ObservedDefault=false;
+  var c=GetOrAddChannel(draft,n.Name,Gain(n.Volume),true);
+  c.Detached=c.Include=c.Muted=true;
+  c.RouteId=null;c.ExtraOutputs.Clear();
+  if(running!=null&&Same(running.Name,draft.Name))
+   running.Channels.RemoveAll(x=>Same(x.Name,n.Name));
+  dirty=true;countdown=0;
+  PublishLevels();
+  SetSessionMute(n.Name,true);
+ }
+ void SetSessionMute(string app,bool muted){
+  var level=new Level{Muted=muted};
+  foreach(var device in Audio.Outputs()){
+   try{
+    Audio.Visit(device.Id,(name,id,v)=>{
+     if(Same(name,app)&&Audio.Read(v).Muted!=muted)Audio.Adjust(v,level,true);
+    });
+   }catch(System.Runtime.InteropServices.COMException){countdown=0;}
+  }
+ }
+ void ReleaseDisconnect(Port app){
+  if(Same(app.Name,"System sounds"))return;
+  var c=draft.Channels.Find(x=>Same(x.Name,app.Name));
+  if(c!=null&&c.Detached)return;
+  bool mute=c!=null&&c.Include?c.Muted:Inherits(app)&&draft.DefaultMuteSet&&draft.Defaults.Muted;
+  if(!mute)reconnected.Add(app.Name);
+  SetSessionMute(app.Name,mute);
+ }
  Port Replacement(Port n,string id){
   // Keep an existing assignment first, then promote a remaining mirror.
   return new[]{n.Requested}.Concat(n.Routes).Concat(n.Extras)
@@ -46,9 +81,10 @@ partial class Mixer {
  }
  bool WillMute(Port node,Port dest){
   return (node.Members??new List<Port>{node}).Any(n=>!n.Input&&!n.Muted&&
-   n.Routes.Contains(dest.Id)&&Replacement(n,dest.Id)==null);
+   n.Assigned.Contains(dest.Id)&&!n.Assigned.Any(id=>id!=dest.Id));
  }
  void RemoveWire(Port node,Port dest){
+  if(node==defaults){RemoveDefaultWire(dest);return;}
   string id=dest.Id;
   var members=node.Members??new List<Port>{node};
   if(members.Any(n=>!n.Input&&n.Assigned.Contains(id)&&!n.Extras.Contains(id)&&Replacement(n,id)==null&&
@@ -60,6 +96,10 @@ partial class Mixer {
   foreach(var n in members){
    if(!n.Assigned.Contains(id))continue;
    if(n.Input){n.StopCopy(id);RememberInput(n,false,id);continue;}
+   SeparateApp(n);
+   if(!Same(n.Name,"System sounds")&&!n.Assigned.Any(other=>other!=id)){
+    DisconnectApp(n);muted++;continue;
+   }
    if(n.Routes.Count==0&&(n.Requested??n.IdleTarget)==id){
     var replacement=Replacement(n,id);
     if(!SetRoute(n,replacement)){failed++;continue;}
@@ -93,7 +133,7 @@ partial class Mixer {
   if(node.Group!=null)Summarize(node);
   graph.Notify(failed>0?"Could not remove every connection. Check the Windows mixer.":
    node.Name+"   /   "+dest.Name+(moving?"   ·   Playback reassigned.":" removed.")+
-   (muted>0?"   ·   Last output muted. Unmute to restore.":""));
+   (muted>0?"   ·   Disconnected. Drag to an output to reconnect.":""));
  }
  // Only explicit edits change the draft. Device loss and shutdown close live
  // streams without forgetting saved destinations.
@@ -168,6 +208,7 @@ partial class Mixer {
   MessageBox.Show(this,"Drag apps or inputs onto Stream to copy their audio while keeping your normal playback.\n\nSelect this recording input in OBS or Discord\n"+receiver.Name+"\n\nKeep Sound Manager running. Avoid sending the receiving app back to the stream.","Stream output",MessageBoxButtons.OK,MessageBoxIcon.Information);
  }
  void ToggleCopy(Port node,Port dest,bool toggle=true){
+  if(node==defaults){RouteDefaults(dest,toggle);return;}
   if(dest==null||!dest.Output||dest.Virtual||dest.Unavailable){graph.Notify("Choose a connected physical output.");return;}
   var members=(node.Members??new List<Port>{node})
    .Where(n=>!n.Unavailable&&!Same(n.Name,"System sounds")).ToList();
@@ -193,6 +234,7 @@ partial class Mixer {
   foreach(var n in members){
    if(remove){
     if(!n.Extras.Contains(dest.Id))continue;
+    SeparateApp(n);
     n.StopCopy(dest.Id);
     if(n.Input)RememberInput(n,false,dest.Id);
    }else{
@@ -203,6 +245,7 @@ partial class Mixer {
     if(n.Detached||n.Assigned.Contains(dest.Id)||n.Routes.Contains(dest.Id))continue;
     if(n.Input)StartInput(n,dest);
     else{
+     SeparateApp(n);
      n.Extras.Add(dest.Id);
      ReconcileCopies(n);
     }
@@ -217,6 +260,7 @@ partial class Mixer {
   graph.Invalidate();
  }
  void ReconcileCopies(Port n){
+  if(n.Detached){n.ClearCopies();return;}
   // A session may have moved or restarted. Never echo onto its own device.
   if(n.Feeds.Count==0&&n.Extras.Count==0)return;
   var wanted=new Dictionary<string,int>();

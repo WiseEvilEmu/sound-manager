@@ -38,6 +38,7 @@ sealed partial class Port {
  public HashSet<int> Processes=new HashSet<int>();
  public string Requested,IdleTarget;
  public bool Queued,ObservedDefault;
+ public bool Inherited;
  public bool Monitoring{get{return Feeds.Count>0;}}
  public WaveReader LiveMeter;
  public void StopMeter(){
@@ -136,13 +137,16 @@ partial class Mixer {
   }
   foreach(var c in draft.Channels){
    var n=AppNode(c.Name);n.Volume=Position(c.Value);n.Muted=c.Muted;
+   n.Detached=c.Detached;
+   if(n.Detached){n.Muted=true;continue;}
    if(c.RouteId!=null&&!Same(c.Name,"System sounds"))n.IdleTarget=c.RouteId==""?draft.DeviceId:c.RouteId;
   }
   if(consoleId!=null&&endpoints.ContainsKey(consoleId))AppNode("System sounds").Routes.Add(consoleId);
  }
- void GraphSession(string name,string output,Volume session){
+ void GraphSession(string name,string output,string instance,Volume session){
   if(Same(name,"System sounds")){
    var sound=AppNode(name);
+   DefaultLevel(sound,output+"|"+instance,session);
    var actual=Audio.Read(session);
    sound.Volume=Position(actual.Value);sound.Muted=actual.Muted;
    return;
@@ -150,6 +154,13 @@ partial class Mixer {
   int pid;((Control)session).Pid(out pid);
   if(pid<=0||pid==selfId)return;
   var node=AppNode(name);
+  reconnected.Remove(name);
+  if(node.Detached){
+   if(!Audio.Read(session).Muted)Audio.Adjust(session,new Level{Muted=true},true);
+   node.Muted=true;
+   return;
+  }
+  DefaultLevel(node,output+"|"+instance,session);
   if(node.Processes.Count==0){
    var level=Audio.Read(session);node.Volume=Position(level.Value);node.Muted=level.Muted;
   }
@@ -196,9 +207,14 @@ partial class Mixer {
  }
  void FinishGraphScan(){
   if(graph==null)return;
+  FinishDefaults();
+  if(watcher!=null&&sessionLevels!=null&&sessionLevels.Reconnected.Count!=reconnected.Count)PublishLevels();
   // Keep discovered sources available for routing when playback stops.
   foreach(var n in applications.Values){
-   if(!n.Muted)n.Detached=false;
+   if(n.Detached){
+    n.ObservedDefault=n.Queued=false;n.Requested=n.IdleTarget=null;
+    n.ClearCopies();continue;
+   }
    // A short sound can finish between discovery and Save.
    if(n.Routes.Count>0){
     Port live;
@@ -229,13 +245,14 @@ partial class Mixer {
   Text=microphones.Values.Any(x=>x.Monitoring)?"Sound Manager  •  Input monitoring active":
    microphones.Values.Any(x=>x.LiveMeter!=null)?"Sound Manager  •  Microphone meter active":"Sound Manager";
   foreach(var group in groupNodes.Values)Summarize(group);
+  DefaultMeter();
   if(graph.Visible){
    string caption=dirty?"Save *":"Save";
    if(quickSave.Text!=caption)quickSave.Text=caption;
    graph.Invalidate();
   }
  }
- bool ConnectSystem(Port n,Port dest){
+ bool ConnectSystem(Port n,Port dest,bool withDefaults=false){
   string current=Audio.Current(0);
   if(dest==null||dest.Id==current){
    n.Detached=false;n.Routes.Clear();n.Routes.Add(current);countdown=0;
@@ -245,7 +262,9 @@ partial class Mixer {
   var device=outputs.FirstOrDefault(d=>d.Id==dest.Id);
   if(device==null||dest.Virtual||dest.Unavailable)throw new Exception("Refresh and choose an available physical output.");
   string prompt="Move System sounds to "+dest.Name+"?\n\nThis changes the Windows default. Games and other apps using it may move too. The communications device stays unchanged.\n\nThe destination uses its own notification volume. Save to keep the new default in this preset.";
-  if(MessageBox.Show(this,prompt,"Change Windows default",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
+  if(withDefaults)prompt+="\n\nChoose No to move only the apps in Defaults. Cancel leaves all connections unchanged.";
+  var answer=MessageBox.Show(this,prompt,"Change Windows default",withDefaults?MessageBoxButtons.YesNoCancel:MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+  if(answer!=DialogResult.Yes)return withDefaults&&answer==DialogResult.No;
   Audio.SwitchConsole(device.Id);
   consoleId=device.Id;
   n.Detached=false;n.Routes.Clear();n.Routes.Add(consoleId);countdown=0;
@@ -271,10 +290,11 @@ partial class Mixer {
   draft.DeviceId=device.Id;draft.DeviceName=device.Name;dirty=true;
  }
  void Connect(Port n,Port dest){
+  if(n==defaults){Run(()=>RouteDefaults(dest,false));return;}
   if(dest!=null&&dest.Stream){Run(()=>ToggleCopy(n,dest,false));return;}
   if(n.Group!=null){Run(()=>RouteGroup(n,dest));return;}
   if(!n.Input&&Same(n.Name,"System sounds")){Run(()=>ConnectSystem(n,dest));return;}
-  if(SetRoute(n,dest)&&!n.Input){n.ClearCopies();RecordRoute(n,dest);}
+  if(SetRoute(n,dest)&&!n.Input){SeparateApp(n);n.ClearCopies();RecordRoute(n,dest);}
  }
  bool SetRoute(Port n,Port dest,bool confirmed=false){
   try{
@@ -314,12 +334,17 @@ partial class Mixer {
   }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);return false;}
  }
  void Turn(Port n,int value,bool mute){
+  if(n.Detached&&!Same(n.Name,"System sounds")){
+   graph.Notify("Drag "+n.Name+" to an output to reconnect it.");return;
+  }
+  if(n==defaults){Run(()=>TurnDefaults(value,mute));return;}
   if(n.Group!=null){ChangeGroup(n,value,mute);return;}
   try{
    if(n.Output){
     var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
     n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);return;
    }
+   SeparateApp(n);
    if(mute)n.Muted=!n.Muted;else n.Volume=value;
    if(n.Input){
     UpdateMonitorGain(n);
@@ -334,6 +359,7 @@ partial class Mixer {
    var c=GetOrAddChannel(draft,n.Name,Gain(n.Volume),n.Muted);
    if(!mute)c.Value=Gain(value);
    c.Muted=muted;c.Include=true;dirty=true;
+   manualLevels.Add(c.Name);defaultLevels.Clear();PublishLevels();
    if(!muted)c.Detached=false;
    bool applied=AdjustApp(c,mute);
    n.Muted=muted;
@@ -346,6 +372,7 @@ partial class Mixer {
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
   graph.ManageApps=()=>Run(ManageApps);
+  graph.RemoveApp=n=>Run(()=>RemoveApp(n));
   graph.StreamSetup=()=>Run(StreamSetup);
   Run(LoadApps);
   graph.Link=Connect;graph.Change=Turn;
@@ -353,14 +380,18 @@ partial class Mixer {
   graph.ToggleMeter=ToggleMeter;
   graph.MeterOptions=MeterOptions;
   Shown+=(s,e)=>Run(()=>{
+   watcher=new SessionWatch();
    StartSavedMeter();
    RestoreStartupWires();
   });
   graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
   graph.WillMute=WillMute;
   graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
-  graph.EditGroup=g=>Run(()=>EditGroup(g));
-  graph.ToggleGroup=g=>Run(()=>ToggleExpanded(g));
+  graph.EditGroup=g=>Run(()=>{if(g==defaults.Group)ManageApps();else EditGroup(g);});
+  graph.ToggleGroup=g=>Run(()=>{
+   if(g==defaults.Group){g.Expanded=!g.Expanded;ArrangeGroups();graph.ShowGroup(null);}
+   else ToggleExpanded(g);
+  });
   graph.StopMonitoring=()=>{inputRecallEnabled=false;};
   graph.RefreshAudio=()=>Run(()=>{
    RefreshDevices();graph.Notify("Devices refreshed");

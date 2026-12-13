@@ -22,6 +22,12 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  public Action<Port,int> ChangeGain;
  bool adjustingGain;
  public Action<Port> ToggleMeter,MeterOptions;
+ public Action<Port> RemoveApp;
+ bool CanRemove(Port n){
+  return n!=null&&!n.Input&&!n.Output&&n.Group==null&&
+   Defaults!=null&&!Defaults.Members.Contains(n);
+ }
+ static Rectangle RemoveButton(Port n){return new Rectangle(n.Box.Left+184,Mute(n).Top,24,24);}
  public Action RefreshAudio,ManageApps,StopMonitoring;
  readonly Rectangle appButton=new Rectangle(167,85,124,30);
  readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
@@ -29,6 +35,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  readonly Font small=new Font("Segoe UI",9),bold=new Font("Segoe UI",10,FontStyle.Bold),title=new Font("Segoe UI",16,FontStyle.Bold),mono=new Font("Consolas",9),tiny=new Font("Consolas",8);
  List<Port> apps=new List<Port>(),inputs=new List<Port>(),outputs=new List<Port>();
  List<Port> left=new List<Port>(),right=new List<Port>();
+ public Port Defaults;
  Port cable,turn,hover;
  Point mouse,origin;
  int initial,scrollA,scrollB;
@@ -55,15 +62,17 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  const int top=126,step=95,w=370;
  int Rows{get{return Math.Max(1,(Height-163)/step);}}
  int sourceStep=step;
- int SourceRows{get{return Math.Max(1,(Height-165)/sourceStep);}}
+ int PinnedRows{get{return Defaults==null?0:1;}}
+ int SourceRows{get{return Math.Max(1,(Height-165)/sourceStep-PinnedRows);}}
  void LayoutNodes(){
   var all=visibleSources=Consolidate();
-  sourceStep=Math.Max(52,Math.Min(step,(Height-165)/Math.Max(1,all.Count)));
+  sourceStep=Math.Max(52,Math.Min(step,(Height-165)/Math.Max(1,all.Count+PinnedRows)));
   scrollA=Math.Max(0,Math.Min(scrollA,all.Count-SourceRows));scrollB=Math.Max(0,Math.Min(scrollB,outputs.Count-Rows));
   left=all.Skip(scrollA).Take(SourceRows).ToList();right=outputs.Skip(scrollB).Take(Rows).ToList();
+  if(Defaults!=null)left.Insert(0,Defaults);
   for(int i=0;i<left.Count;i++){
    var n=left[i];n.Box=new Rectangle(32,top+sourceStep*i,w,sourceStep-(sourceStep==step?9:6));
-   n.Color=palette[(scrollA+i)%palette.Length];
+   n.Color=n==Defaults?mint:palette[(scrollA+i)%palette.Length];
   }
   for(int i=0;i<right.Count;i++){
    var n=right[i];n.Box=new Rectangle(Width-32-w,top+step*i,w,86);n.Color=n.Stream?palette[1]:mint;
@@ -97,17 +106,18 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  static bool OnGain(Port n,Point p){return n!=null&&n.Input&&!n.Unavailable&&GainBox(n).Contains(p);}
  void Knob(Graphics g,Port n){
   Rectangle r=Dial(n);float sweep=270*n.Volume/100f;
+  string label=n.AutoLevel?"Auto":n.Volume+"%";
   using(var p=new Pen(line,5))g.DrawArc(p,r,135,270);
   Color col=n.Muted?sub:n.Color;
   using(var p=new Pen(col,4)){p.StartCap=p.EndCap=LineCap.Round;if(sweep>0)g.DrawArc(p,r,135,sweep);}
   if(Compact(n)){
-   T(g,n.Volume+"%",tiny,col,r.X-2,r.Y,38,34,true);return;
+   T(g,label,tiny,col,r.X-2,r.Y,38,34,true);return;
   }
   r.Inflate(-5,-5);
   using(var b=new LinearGradientBrush(r,C(67,79,96),C(33,40,52),90))g.FillEllipse(b,r);
   double rad=(135+sweep)*Math.PI/180;
   using(var p=new Pen(text,2))g.DrawLine(p,r.X+19+(float)Math.Cos(rad)*10,r.Y+19+(float)Math.Sin(rad)*10,r.X+19+(float)Math.Cos(rad)*17,r.Y+19+(float)Math.Sin(rad)*17);
-  T(g,n.Volume+"%",mono,col,r.X-12,n.Box.Top+57,62,21,true);
+  T(g,label,mono,col,r.X-12,n.Box.Top+57,62,21,true);
  }
  void Meter(Graphics g,Port n){
   int x=n.Box.X+18,y=n.Box.Y+(Compact(n)?(n.Box.Height+22)/2:42);
@@ -153,18 +163,25 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
     Box(g,new Rectangle(x+16,ty+5,25,18),C(22,48,50),C(48,120,109),4);
     T(g,"IN",mono,mint,x+16,ty+5,25,18,true);
    }
-   T(g,(n.Child?"└  ":"")+name,bold,n.NeedsRestart?amber:n.Default?mint:text,x+17+offset,ty,193-offset,29);
+   bool removable=CanRemove(n);
+   T(g,(n.Child?"└  ":"")+name,bold,n.NeedsRestart?amber:n.Default?mint:text,x+17+offset,ty,(removable?164:193)-offset,29);
+   if(removable){
+    var remove=RemoveButton(n);
+    bool hot=remove.Contains(mouse);
+    Box(g,remove,hot?C(84,42,53):bg,hot?C(151,68,76):line,6);
+    T(g,"×",bold,hot?Color.White:sub,remove.X,remove.Y,24,24,true);
+   }
   }
   bool idle=n.Group==null&&!n.Output&&!n.Input&&n.Routes.Count==0;
   bool meterButton=n.Input&&!n.Monitoring&&!n.Unavailable;
-  string tag=n.Detached?"Unmute":n.Muted?"Muted":"Mute";
+  string tag=n.Detached&&!n.Input&&n.Name!="System sounds"?"Off":n.Detached?"Unmute":n.Muted?"Muted":"Mute";
   var m=Mute(n);
   if(meterButton)Chip(g,m,n.LiveMeter==null?"Meter":"● Live",n.LiveMeter!=null);
   else{
    Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
    T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
   }
-  string state=n.Detached?"Disconnected · Unmute to restore":n.Unavailable?"Disconnected":
+  string state=n.Detached?(n.Name=="System sounds"?"Disconnected · Unmute to restore":"Disconnected · Drag to reconnect"):n.Unavailable?"Disconnected":
    idle?(n.Assigned.Any()?"Idle · Route selected":"Idle"):null;
   if(state==null)Meter(g,n);
   else T(g,state,mono,sub,x+17,y+(Compact(n)?(r.Height+10)/2:37),275,Compact(n)?17:32);
@@ -270,7 +287,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   // Place the + badge on the curve, away from the endpoints where cables overlap.
   foreach(var n in left){
    if(n.Group!=null&&n.Group.Expanded)continue;
-   var extra=n.Members==null?n.Extras.AsEnumerable():n.Members.SelectMany(p=>p.Extras).Distinct();
+   var extra=n.Members==null||n==Defaults?n.Extras.AsEnumerable():n.Members.SelectMany(p=>p.Extras).Distinct();
    foreach(string id in extra){
     var dest=right.Find(d=>d.Id==id);
     if(dest==null||(n==wireFrom&&dest==wireTo))continue;
@@ -291,7 +308,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(left.Count==0)T(g,"No sources available",small,sub,32,top,w,45,true);
   int count=visibleSources.Count;
   int total=outputs.Count;
-  if(count>SourceRows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+" ↕",mono,sub,405,85,92,30,true);
+  if(count>SourceRows)T(g,(scrollA+1)+"–"+(scrollA+left.Count-PinnedRows)+" / "+count+" ↕",mono,sub,405,85,92,30,true);
   if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+"/"+total+" ↕",mono,sub,Width-100,85,72,30,true);
   string hint="Drag to move   ·   Shift-drag to add   ·   Hover a wire and click − to remove   ·   Right-click to reset   ·   ★ Default";
   if(hover!=null){
@@ -300,6 +317,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(hover.NeedsRestart)hint=hover.Name+" is still playing on "+string.Join(", ",outputs.Where(d=>hover.Routes.Contains(d.Id)).Select(d=>d.Name))+". Restart playback to switch.";
   }
   if(hover!=null&&hover.Group!=null)hint=hover.Name+"   /   "+string.Join(", ",hover.Members.Select(p=>p.Name))+"   ·   Click the name to expand or collapse";
+  if(hover!=null&&hover==Defaults)hint="Defaults   ·   Click to expand   ·   Drag to route unassigned apps   ·   Apps opens Manage apps";
   if(hover!=null&&hover.Extras.Count>0)hint+="   ·   Shift-drag an extra output again to remove it";
   if(hover!=null&&hover.Input&&!hover.Monitoring&&Mute(hover).Contains(mouse))
    hint=(hover.LiveMeter==null?"Open this input for live levels only":"Stop the live meter for this session")+"   ·   Right-click for startup options";
@@ -313,7 +331,9 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   bool gainHint=turn!=null&&adjustingGain||OnGain(hover,mouse);
   if(gainHint)hint="Input gain   ·   Drag or scroll to adjust   ·   Right-click for 0 dB   ·   Affects the meter and all monitor outputs";
-  T(g,!gainHint&&wireFrom==null&&cable==null&&(hover==null||!hover.NeedsRestart)&&DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
+  bool removing=CanRemove(hover)&&RemoveButton(hover).Contains(mouse);
+  if(removing)hint="Remove "+hover.Name+" as a separate app   ·   Return to Defaults   ·   Unpin across presets";
+  T(g,!removing&&!gainHint&&wireFrom==null&&cable==null&&(hover==null||!hover.NeedsRestart)&&DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
   bool mismatch=left.Any(n=>n.NeedsRestart);
   T(g,mismatch?"!   Restart playback to switch":"★   Windows default",small,mismatch?amber:sub,Width-273,Height-43,241,42,true);
  }
@@ -346,6 +366,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(groupButton.Contains(mouse)){EditGroup(null);return;}
   if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
   if(n==null)return;
+  if(CanRemove(n)&&RemoveButton(n).Contains(mouse)){RemoveApp(n);return;}
   if(n.Group!=null){
    if(EditButton(n).Contains(mouse)){EditGroup(n.Group);return;}
    if(mouse.X<n.Box.Left+162&&mouse.Y<n.Box.Top+38){ToggleGroup(n.Group);return;}
@@ -370,7 +391,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(value!=turn.Volume)Change(turn,value,false);
   }
   FindWire(mouse);
-  Cursor=wireFrom!=null?Cursors.Hand:hover==null?Cursors.Default:Dial(hover).Contains(mouse)||OnGain(hover,mouse)?Cursors.SizeNS:Cursors.Hand;
+  Cursor=wireFrom!=null||CanRemove(hover)&&RemoveButton(hover).Contains(mouse)?Cursors.Hand:hover==null?Cursors.Default:Dial(hover).Contains(mouse)||OnGain(hover,mouse)?Cursors.SizeNS:Cursors.Hand;
   Invalidate();
  }
  protected override void OnMouseUp(MouseEventArgs e){

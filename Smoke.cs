@@ -3,6 +3,76 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 partial class Mixer {
+ static void CheckRemoveApp(){
+  file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
+  const string name="RemoveTest-IdleApp";
+  using(var m=new Mixer()){
+   m.draft.Channels.Clear();
+   m.SelectPresetOutput(m.outputs.Single(d=>d.Id==Audio.Current(1)));
+   m.SaveApps(new[]{name},new string[0]);
+   var app=m.AppNode(name);
+   var c=GetOrAddChannel(m.draft,name,80,true);
+   c.Include=true;c.RouteId="previous";c.ExtraOutputs.Add("other");
+   app.Extras.Add("other");m.running=m.draft.Copy();
+   m.ArrangeGroups();
+   m.graph.ClickRemove(app);
+   if(!m.Inherits(app)||!m.defaults.Members.Contains(app)||m.pinnedApps.Contains(name)||
+      m.running.Channels.Any(x=>x.Name==name)||app.Extras.Count!=0)throw new Exception("Remove app failed");
+   m.Save();
+  }
+  using(var m=new Mixer()){
+   if(!m.Inherits(m.AppNode(name)))throw new Exception("Removed app did not follow Defaults on restart");
+  }
+  File.Delete(file);File.Delete(AppFile);
+  Console.WriteLine("Remove button, unpin, routing reset and Defaults persistence OK");
+ }
+ static void CheckDefaults(){
+  file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
+  using(var m=new Mixer()){
+   m.draft.Channels.Clear();
+   m.defaultsEnabled=true;
+   m.draft.Defaults=new Channel{RouteId="headphones",Include=true,Value=9,Muted=true};
+   m.draft.DefaultMuteSet=true;
+   m.draft.Defaults.ExtraOutputs.Add("speaker");
+   var child=m.AppNode("New player");
+   m.pinnedApps.Add("Pinned");
+   var pinned=m.AppNode("Pinned");
+   var edited=m.AppNode("Edited");
+   GetOrAddChannel(m.draft,edited.Name,12,false).RouteId="other";
+   var group=new SourceGroup{Name="Existing"};
+   group.Members.Add(new GroupMember{Id="First",Name="First"});
+   group.Members.Add(new GroupMember{Id="Second",Name="Second"});
+   m.draft.Groups.Add(group);
+   var system=m.AppNode("System sounds");
+   system.Routes.Add("console");
+   system.Signal.Level=0.7f;
+   m.FinishGraphScan();
+   if(!m.defaults.Members.SequenceEqual(new[]{child,system})||!m.Inherits(system)||
+      m.Inherits(new Port{Input=true})||m.microphones.Values.Any(n=>n.Monitoring||n.Inherited)||
+      pinned.Inherited||edited.Inherited)throw new Exception("Defaults eligibility");
+   if(child.Volume!=30||!child.Muted||!child.Assigned.Contains("speaker")||!child.Assigned.Contains("headphones"))
+    throw new Exception("Defaults idle mix");
+   m.DefaultMeter();
+   if(!system.Inherited||system.Extras.Any()||system.IdleTarget!=null||!system.Assigned.SequenceEqual(new[]{"console"})||
+    !m.defaults.Assigned.Contains("console")||m.defaults.Signal.Level!=0.7f)throw new Exception("System sounds inheritance");
+   Console.WriteLine("System sounds in Defaults, console isolation and shared meter OK");
+   m.graph.CheckPinned(m.defaults,child);
+   child.Routes.Add("headphones");
+   m.endpoints.Add("headphones",new Port{Id="headphones",Output=true});
+   var copy=m.draft.Copy();m.CaptureWires(copy);
+   if(copy.Channels.Any(c=>c.Name==child.Name))throw new Exception("Save pinned an inherited app");
+   m.WritePresets(new System.Collections.Generic.List<Preset>{copy});
+   m.draft.Defaults.ExtraOutputs.Clear();
+   if(copy.Defaults.ExtraOutputs.Count!=1)throw new Exception("Defaults draft leak");
+  }
+  using(var m=new Mixer()){
+   var c=m.draft.Defaults;
+   if(!m.draft.DefaultMuteSet||!c.Include||!c.Muted||c.Value!=9||c.RouteId!="headphones"||c.ExtraOutputs.Single()!="speaker")
+    throw new Exception("Defaults XML recall");
+  }
+  File.Delete(file);
+  Console.WriteLine("Pinned Defaults, expansion, scroll, input exclusion, saved exceptions and preset roundtrip OK");
+ }
  static void CheckWireRestart(){
   file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
   string primary=Audio.Current(1),alt,copy;
@@ -52,13 +122,30 @@ partial class Mixer {
    if(a.Assigned.Any())throw new Exception("Default wire could not be removed");
    m.ScanSessions();
    if(a.Assigned.Any())throw new Exception("Removed default wire returned on refresh");
+   m.Save();
+   var filtered=m.selectedPreset.Copy();
+   filtered.Channels.RemoveAll(c=>c.Name!=automatic&&c.Name!=pin);
+   m.WritePresets(new System.Collections.Generic.List<Preset>{filtered});
    Console.WriteLine("Save, restart, default following, grouped pins, idle wires and extra output removal OK");
+  }
+  using(var m=new Mixer()){
+   m.RestoreStartupWires();
+   var n=m.AppNode(automatic);
+   n.Routes.Add(primary);n.Muted=false;
+   m.FinishGraphScan();
+   var saved=m.Snapshot();m.CaptureWires(saved);
+   var c=saved.Channels.Single(x=>x.Name==automatic);
+   if(!n.Detached||n.Assigned.Any()||!c.Detached||c.RouteId!=null||m.Inherits(n))
+    throw new Exception("Idle disconnect was lost after playback and save");
+   Console.WriteLine("Idle disconnect survives restart, new Windows route and save OK");
   }
   File.Delete(file);File.Delete(file+".bak");
  }
  [STAThread]public static void Smoke(){
   Application.EnableVisualStyles();
   CheckGroups();
+  CheckDefaults();
+  CheckRemoveApp();
   CheckWireRestart();
   if(InputMonitor.ScaleSample(24000,2)!=32767||InputMonitor.ScaleSample(-24000,2)!=-32768||
      InputMonitor.ScaleSample(-2000,0.5f)!=-1000)throw new Exception("Sample scaling failed");
@@ -244,6 +331,24 @@ partial class Mixer {
   File.Delete(AppFile);
   File.Delete(file);
   File.Delete(file+".bak");
+ }
+}
+sealed partial class Patchbay {
+ public void ClickRemove(Port app){
+  var button=RemoveButton(app);
+  if(!CanRemove(app)||button.IntersectsWith(Mute(app))||!app.Box.Contains(button))throw new Exception("Remove layout");
+  OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,button.X+10,button.Y+10,0));
+  if(CanRemove(app))throw new Exception("Removed app still separate");
+ }
+ public void CheckPinned(Port card,Port child){
+  if(left[0]!=card||left.Contains(child))throw new Exception("Defaults collapse");
+  var click=new MouseEventArgs(MouseButtons.Left,1,card.Box.X+35,card.Box.Y+16,0);
+  OnMouseDown(click);
+  if(left[0]!=card||left[1]!=child||!child.Child)throw new Exception("Defaults expansion");
+  var more=Enumerable.Range(0,40).Select(i=>new Port{Name="Extra "+i}).ToList();
+  Arrange(more,new Port[0],new Port[0]);
+  scrollA=100;LayoutNodes();
+  if(left[0]!=card||left.Last()!=visibleSources.Last())throw new Exception("Defaults scroll");
  }
 }
 class Test {

@@ -38,6 +38,7 @@ partial class Mixer {
    m.UpdateActivity();
    m.SelectPresetOutput(m.outputs.First(x=>x.Id==Audio.Current(1)));
    var app=m.applications.Values.Single(n=>n.Processes.Contains(pid));
+   m.pinnedApps.Add(app.Name);m.ArrangeGroups();
    string original=Audio.Current(1);
    var sink=m.endpoints[dest.Id];
    var mic=new Port{Input=true,Name="Mock input"};
