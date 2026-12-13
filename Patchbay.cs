@@ -13,6 +13,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  bool adding,dragExtra;
  Rectangle AddButton{get{return new Rectangle(Width-295,85,144,30);}}
  public Action<Port,int,bool> Change;
+ public Action<Port> ToggleMeter,MeterOptions;
  public Action RefreshAudio,Editor;
  readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
  readonly Color[] palette={C(86,224,187),C(150,156,255),C(255,176,105),C(92,193,255),C(239,135,196),C(193,221,108)};
@@ -136,10 +137,14 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    T(g,(n.Child?"└  ":"")+name,bold,n.NeedsRestart?amber:n.Default?mint:text,x+17+offset,ty,193-offset,29);
   }
   bool idle=n.Group==null&&!n.Output&&!n.Input&&n.Routes.Count==0;
-  string tag=n.Detached?"Unmute":n.Muted?"Muted":n.Input&&n.Monitor==null?"Off":"Mute";
+  bool meterButton=n.Input&&n.Monitor==null&&!n.Unavailable;
+  string tag=n.Detached?"Unmute":n.Muted?"Muted":"Mute";
   var m=Mute(n);
-  Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
-  T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
+  if(meterButton)Chip(g,m,n.LiveMeter==null?"Meter":"● Live",n.LiveMeter!=null);
+  else{
+   Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
+   T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
+  }
   string state=n.Detached?"Disconnected · Unmute to restore":n.Unavailable?"Disconnected":
    idle?(n.Assigned.Any()?"Idle · Route selected":"Idle"):null;
   if(state==null)Meter(g,n);
@@ -217,8 +222,8 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   using(var b=new SolidBrush(mint))for(int i=0;i<5;i++){int h=new[]{10,22,32,17,9}[i];g.FillRectangle(b,32+i*6,35-h/2,4,h);}
   T(g,"Sound Manager",title,text,76,9,215,50);
   T(g,"/   ROUTING",mono,sub,263,9,130,52);
-  int monitored=inputs.Count(n=>n.Monitor!=null);
-  if(monitored>0)Chip(g,StopInputs,"Stop input monitoring ("+monitored+")",true);
+  int monitored=inputs.Count(n=>n.Monitor!=null||n.LiveMeter!=null);
+  if(monitored>0)Chip(g,StopInputs,"Stop live inputs ("+monitored+")",true);
   else T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
   T(g,"PRESET",mono,sub,Width/2-236,17,62,36);
   Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
@@ -277,6 +282,8 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   if(hover!=null&&hover.Group!=null)hint=hover.Name+"   /   "+string.Join(", ",hover.Members.Select(p=>p.Name))+"   ·   Click the name to expand or collapse";
   if(hover!=null&&hover.Extras.Count>0)hint+="   ·   Shift-drag an extra output again to remove it";
+  if(hover!=null&&hover.Input&&hover.Monitor==null&&Mute(hover).Contains(mouse))
+   hint=(hover.LiveMeter==null?"Open this input for live levels only":"Stop the live meter for this session")+"   ·   Right-click for startup options";
   if(hover!=null&&Dial(hover).Contains(mouse))hint="Drag up or down to adjust volume. Hold Shift for fine control.";
   if(cable!=null)hint=dragExtra?"Add or remove an extra output":"Move to one output   ·   Hold Shift to add instead";
   if(wireFrom!=null){
@@ -293,16 +300,21 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  protected override void OnMouseDown(MouseEventArgs e){
   Focus();mouse=origin=e.Location;
   var n=Hit(mouse);
-  if(e.Button==MouseButtons.Right){if(n!=null&&!n.Output)Link(n,null);return;}
+  if(e.Button==MouseButtons.Right){
+   if(n!=null&&n.Input&&!n.Unavailable&&n.Monitor==null&&Mute(n).Contains(mouse))MeterOptions(n);
+   else if(n!=null&&!n.Output)Link(n,null);
+   return;
+  }
   if(e.Button!=MouseButtons.Left)return;
   if(OverMinus(mouse)&&ValidWire()){
    var source=wireFrom;var sink=wireTo;
    ClearWire();Invalidate();Unlink(source,sink);return;
   }
   ClearWire();
-  if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitor!=null)){
+  if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitor!=null||i.LiveMeter!=null)){
    foreach(var input in inputs.Where(i=>i.Monitor!=null))input.Disconnect();
-   Notify("All input monitoring stopped.");return;
+   foreach(var input in inputs.Where(i=>i.LiveMeter!=null))ToggleMeter(input);
+   Notify("Routing meters and input monitoring stopped for this session.");return;
   }
   if(AddButton.Contains(mouse)){adding=!adding;Notify(adding?"Add output mode. Drag to add a device or remove an extra cable.":"Move mode. Drag to replace all connections.");return;}
   if(groupButton.Contains(mouse)){EditGroup(null);return;}
@@ -314,6 +326,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(mouse.X<n.Box.Left+162&&mouse.Y<n.Box.Top+38){ToggleGroup(n.Group);return;}
   }
   if(n.Unavailable){Notify("This output is unavailable. Try Refresh.");return;}
+  if(n.Input&&n.Monitor==null&&Mute(n).Contains(mouse)){ToggleMeter(n);Invalidate();return;}
   if(Mute(n).Contains(mouse)||Rectangle.Inflate(Dial(n),4,8).Contains(mouse)){
    if(n.Input&&n.Monitor==null){Notify("Connect an input before changing its monitor level.");return;}
    if(Mute(n).Contains(mouse))Change(n,n.Volume,true);

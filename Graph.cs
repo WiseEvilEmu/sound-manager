@@ -30,6 +30,11 @@ sealed partial class Port {
  public string Requested;
  public bool Queued;
  public InputMonitor Monitor{get{return Feeds.Values.FirstOrDefault();}}
+ public WaveReader LiveMeter;
+ public void StopMeter(){
+  if(LiveMeter!=null)LiveMeter.Dispose();
+  LiveMeter=null;
+ }
  public Color Color;
  public Point Jack{get{return new Point(Output?Box.Left:Box.Right,Box.Top+Box.Height/2);}}
  public void Disconnect(){
@@ -44,6 +49,56 @@ partial class Mixer {
  readonly Dictionary<string,Port> endpoints=new Dictionary<string,Port>();
  readonly Dictionary<string,Port> microphones=new Dictionary<string,Port>();
  readonly Dictionary<PeakMeter,string> inputMeters=new Dictionary<PeakMeter,string>();
+ string autoMeterId;
+ string savedMeterId;
+ static string MeterFile{get{return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file)),"LiveMeter.txt");}}
+ void StartSavedMeter(){
+  try{
+   if(!System.IO.File.Exists(MeterFile))return;
+   savedMeterId=autoMeterId=System.IO.File.ReadAllText(MeterFile).Trim();
+   if(autoMeterId.Length==0)return;
+   Port n;
+   if(microphones.TryGetValue(autoMeterId,out n))OpenMeter(n);
+   else graph.Notify("Saved microphone unavailable. Reconnect it and click Refresh.");
+  }catch(Exception ex){graph.Notify("Cannot load microphone setting. "+ex.Message);}
+ }
+ void MeterOptions(Port n){
+  bool saved=savedMeterId==n.Id;
+  var menu=new ContextMenuStrip();
+  menu.Items.Add(saved?"Disable live meter at startup":"Use this live meter at startup",null,(s,e)=>Run(()=>{
+   System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(MeterFile));
+   System.IO.File.WriteAllText(MeterFile,saved?"":n.Id);
+   savedMeterId=autoMeterId=saved?null:n.Id;
+   graph.Notify(saved?"Automatic live meter disabled.":n.Name+" will open for metering on startup.");
+  }));
+  menu.Closed+=(s,e)=>BeginInvoke((Action)menu.Dispose);
+  menu.Show(System.Windows.Forms.Cursor.Position);
+ }
+ void OpenMeter(Port n){
+  if(n.LiveMeter!=null)return;
+  try{
+   n.LiveMeter=new WaveReader(n.Id);
+   graph.Notify(n.Name+"   ·   Live meter on. No playback added.");
+  }catch(Exception ex){graph.Notify("Cannot open "+n.Name+". "+ex.Message);}
+ }
+ void ToggleMeter(Port n){
+  if(n.LiveMeter!=null){
+   n.StopMeter();
+   if(autoMeterId==n.Id)autoMeterId=null;
+   graph.Notify(n.Name+"   ·   Live meter stopped for this session.");
+  }else OpenMeter(n);
+ }
+ void ReadLiveMeters(){
+  foreach(var n in microphones.Values){
+   if(n.LiveMeter==null)continue;
+   try{
+    float peak=n.LiveMeter.Read();
+    if(n.Monitor==null)n.Signal.Feed(peak);
+   }catch(Exception ex){
+    n.StopMeter();graph.Notify(n.Name+" meter stopped. "+ex.Message);
+   }
+  }
+ }
  Port AppNode(string name){
   Port n;
   if(!applications.TryGetValue(name,out n)){
@@ -83,7 +138,7 @@ partial class Mixer {
   inputMeters.Clear();
   var devices=Audio.Outputs(1);
   foreach(string id in microphones.Keys.Except(devices.Select(d=>d.Id)).ToList()){
-   microphones[id].Disconnect();microphones.Remove(id);
+   microphones[id].StopMeter();microphones[id].Disconnect();microphones.Remove(id);
   }
   foreach(var d in devices){
    Port n;
@@ -92,6 +147,7 @@ partial class Mixer {
     microphones.Add(d.Id,n);
    }
    try{inputMeters.Add(Audio.Open<PeakMeter>(d.Id),d.Id);}catch(COMException){}
+   if(d.Id==autoMeterId)OpenMeter(n);
   }
  }
  void FinishGraphScan(){
@@ -117,10 +173,11 @@ partial class Mixer {
   foreach(var n in applications.Values){float p;peaks.TryGetValue(n.Name,out p);n.Signal.Feed(p);}
   foreach(var item in inputMeters){
    float p=0;try{item.Key.Peak(out p);}catch(COMException){}
-   var n=microphones[item.Value];if(n.Monitor==null)n.Signal.Feed(p);
+   var n=microphones[item.Value];if(n.Monitor==null&&n.LiveMeter==null)n.Signal.Feed(p);
   }
   UpdateCopies();
-  Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":"Sound Manager";
+  Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":
+   microphones.Values.Any(x=>x.LiveMeter!=null)?"Sound Manager  •  Microphone meter active":"Sound Manager";
   foreach(var group in groupNodes.Values)Summarize(group);
   if(graph.Visible){
    string caption=dirty?"Save *":"Save";
@@ -201,6 +258,9 @@ partial class Mixer {
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
   graph.Link=Connect;graph.Change=Turn;
+  graph.ToggleMeter=ToggleMeter;
+  graph.MeterOptions=MeterOptions;
+  Shown+=(s,e)=>StartSavedMeter();
   graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
   graph.WillMute=WillMute;
   graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
@@ -211,6 +271,7 @@ partial class Mixer {
   Btn("Routing",348,19,120,()=>{graph.Visible=true;graph.BringToFront();graph.Focus();countdown=0;},true);
   Controls.Add(graph);graph.BringToFront();
   Disposed+=(s,e)=>{
+   foreach(var n in microphones.Values)n.StopMeter();
    foreach(var n in microphones.Values.Concat(applications.Values))n.Disconnect();
    foreach(var m in inputMeters.Keys)Marshal.ReleaseComObject(m);
    inputMeters.Clear();

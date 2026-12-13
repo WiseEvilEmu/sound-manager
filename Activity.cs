@@ -53,7 +53,7 @@ sealed class WaveReader:IDisposable {
    client.Start();started=true;
   }catch{Dispose();throw;}
  }
- public void Read(TraceView view){
+ public float Read(TraceView view=null){
   float low=0,high=0;
   int frames,flags;IntPtr ptr;
   for(int i=0;i<32;i++){
@@ -74,7 +74,8 @@ sealed class WaveReader:IDisposable {
     }
    }finally{packets.Release(frames);}
   }
-  view.Push(low,high);
+  if(view!=null)view.Push(low,high);
+  return Math.Max(-low,high);
  }
  public void Dispose(){
   if(started)try{client.Stop();}catch(COMException){}
@@ -267,6 +268,7 @@ partial class Mixer {
   FinishGraphScan();
  }
  void UpdateActivity(){
+  ReadLiveMeters();
   foreach(var item in inputs.Controls)if(item is InputStrip)((InputStrip)item).Tick();
   if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitor!=null))return;
   if(--countdown<=0){
