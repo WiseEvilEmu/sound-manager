@@ -52,6 +52,7 @@ partial class Mixer:Form {
  partial void RefreshInputs();
  partial void AddTrace(Panel row,string name);
  partial void SetupActivity();
+ partial void SetupGraph();
  void RefreshDevices(){
   RefreshInputs();
   loading=true;
@@ -279,6 +280,7 @@ partial class Mixer:Form {
   FormClosing+=(s,e)=>e.Cancel=!Discard();
   timer.Tick+=(s,e)=>{try{Sync();}catch(Exception ex){Stop();status.Text="Monitoring stopped. "+ex.Message;}};
   SetupActivity();
+  SetupGraph();
   RefreshDevices();
   if(File.Exists(file)){using(var f=File.OpenRead(file))presets=(List<Preset>)xml.Deserialize(f);}
   else{

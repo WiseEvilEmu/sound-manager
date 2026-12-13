@@ -39,6 +39,34 @@ sealed class AppPolicy:IDisposable {
    return Marshal.PtrToStringUni(text,n)??"";
   }finally{WindowsDeleteString(value);}
  }
+ void Assign(int pid,int role,string path){
+  IntPtr value=IntPtr.Zero;
+  try{
+   if(path.Length>0)Marshal.ThrowExceptionForHR(WindowsCreateString(path,path.Length,out value));
+   Marshal.ThrowExceptionForHR(set(factory,pid,0,role,value));
+  }finally{if(value!=IntPtr.Zero)WindowsDeleteString(value);}
+ }
+ public void Route(IEnumerable<int> processes,string device){
+  string path=device==null?"":@"\\?\SWD#MMDEVAPI#"+device+"#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+  var undo=new Stack<Action>();
+  try{
+   foreach(int process in processes.Distinct()){
+    for(int i=0;i<3;i++){
+     int pid=process,role=i;
+     string original=Read(pid,role);
+     if(string.Equals(original,path,StringComparison.OrdinalIgnoreCase))continue;
+     Assign(pid,role,path);
+     undo.Push(()=>Assign(pid,role,original));
+    }
+    for(int role=0;role<3;role++)
+     if(!string.Equals(Read(process,role),path,StringComparison.OrdinalIgnoreCase))
+      throw new Exception("Windows did not retain the output assignment.");
+   }
+  }catch{
+   foreach(var revert in undo)try{revert();}catch(COMException){}
+   throw;
+  }
+ }
  public void FollowDefault(int pid,int role){
   Marshal.ThrowExceptionForHR(set(factory,pid,0,role,IntPtr.Zero));
  }

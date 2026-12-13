@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+sealed class Signal {
+ public float Level,Hold;
+ int ticks;
+ public static float Scale(float p){return p<=0?0:Math.Max(0,Math.Min(1,1+(float)Math.Log10(p)/3));}
+ public void Feed(float p){
+  Level=Math.Max(Scale(p),Level-0.035f);
+  if(Level>=Hold){Hold=Level;ticks=22;}
+  else if(--ticks<0)Hold=Math.Max(Level,Hold-0.02f);
+ }
+}
+sealed class Port {
+ public string Id,Name;
+ public bool Input,Output,Muted,Virtual,Default,Unavailable;
+ public int Volume;
+ public Rectangle Box;
+ public Signal Signal=new Signal();
+ public HashSet<string> Routes=new HashSet<string>();
+ public HashSet<int> Processes=new HashSet<int>();
+ public string Requested;
+ public bool Queued;
+ public InputMonitor Monitor;
+ public Color Color;
+ public Point Jack{get{return new Point(Output?Box.Left:Box.Right,Box.Top+Box.Height/2);}}
+ public void Disconnect(){
+  if(Monitor!=null)Monitor.Dispose();
+  Monitor=null;Routes.Clear();Requested=null;Queued=false;
+ }
+}
+partial class Mixer {
+ readonly int selfId=System.Diagnostics.Process.GetCurrentProcess().Id;
+ Patchbay graph;
+ readonly Dictionary<string,Port> applications=new Dictionary<string,Port>(StringComparer.OrdinalIgnoreCase);
+ readonly Dictionary<string,Port> endpoints=new Dictionary<string,Port>();
+ readonly Dictionary<string,Port> microphones=new Dictionary<string,Port>();
+ readonly Dictionary<PeakMeter,string> inputMeters=new Dictionary<PeakMeter,string>();
+ Port AppNode(string name){
+  Port n;
+  if(!applications.TryGetValue(name,out n)){
+   n=new Port{Id=name,Name=name,Volume=Position(70)};
+   applications.Add(name,n);
+  }
+  return n;
+ }
+ void BeginGraphScan(List<Output> devices){
+  string current=null;
+  try{current=Audio.Current(1);}catch(COMException){}
+  foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();}
+  foreach(var key in endpoints.Keys.Except(devices.Select(d=>d.Id)).ToList())endpoints.Remove(key);
+  foreach(var d in devices){
+   Port n;
+   if(!endpoints.TryGetValue(d.Id,out n))endpoints.Add(d.Id,n=new Port{Id=d.Id,Output=true});
+   n.Name=d.Name.Replace(" (Elgato Virtual Audio)","").Replace(" (Realtek(R) Audio)","").Replace("  )",")");
+   n.Virtual=Routing.Virtual(d);n.Default=d.Id==current;
+   try{var level=Audio.Master(d.Id);n.Volume=(int)level.Value;n.Muted=level.Muted;n.Unavailable=false;}
+   catch(Exception){n.Unavailable=true;}
+  }
+  foreach(var c in draft.Channels){
+   var n=AppNode(c.Name);n.Volume=Position(c.Value);n.Muted=c.Muted;
+  }
+ }
+ void GraphSession(string name,string output,Volume session){
+  int pid;((Control)session).Pid(out pid);
+  if(pid<=0||(pid==selfId&&microphones.Values.Any(x=>x.Monitor!=null)))return;
+  var node=AppNode(name);
+  if(node.Processes.Count==0){
+   var level=Audio.Read(session);node.Volume=Position(level.Value);node.Muted=level.Muted;
+  }
+  node.Processes.Add(pid);node.Routes.Add(output);
+ }
+ void GraphInputs(){
+  foreach(var meter in inputMeters.Keys)Marshal.ReleaseComObject(meter);
+  inputMeters.Clear();
+  var devices=Audio.Outputs(1);
+  foreach(string id in microphones.Keys.Except(devices.Select(d=>d.Id)).ToList()){
+   microphones[id].Disconnect();microphones.Remove(id);
+  }
+  foreach(var d in devices){
+   Port n;
+   if(!microphones.TryGetValue(d.Id,out n)){
+    n=new Port{Id=d.Id,Name=d.Name,Input=true,Volume=Position(3),Virtual=Routing.Virtual(d)};
+    microphones.Add(d.Id,n);
+   }
+   try{inputMeters.Add(Audio.Open<PeakMeter>(d.Id),d.Id);}catch(COMException){}
+  }
+ }
+ void FinishGraphScan(){
+  if(graph==null)return;
+  foreach(var n in applications.Values.ToList()){
+   if(n.Queued&&n.Processes.Count>0){
+    n.Queued=false;
+    Port dest;
+    if(n.Requested!=null&&!endpoints.TryGetValue(n.Requested,out dest)){
+     graph.Notify("Output disconnected. Connect "+n.Name+" again.");n.Requested=null;
+    }else Connect(n,n.Requested==null?null:endpoints[n.Requested]);
+   }
+   if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
+   if(n.Routes.Count==0&&!n.Queued&&n.Requested==null&&!draft.Channels.Any(c=>Same(c.Name,n.Id)))applications.Remove(n.Id);
+  }
+  graph.Arrange(applications.Values,microphones.Values,endpoints.Values);
+ }
+ void GraphTick(Dictionary<string,float> peaks){
+  if(graph==null)return;
+  foreach(var n in applications.Values){float p;peaks.TryGetValue(n.Name,out p);n.Signal.Feed(p);}
+  foreach(var item in inputMeters){
+   float p=0;try{item.Key.Peak(out p);}catch(COMException){}
+   var n=microphones[item.Value];if(n.Monitor==null)n.Signal.Feed(p);
+  }
+  foreach(var n in microphones.Values){
+   if(n.Monitor==null)continue;
+   if(n.Monitor.Error!=null||!endpoints.ContainsKey(n.Requested)){
+    string error=n.Monitor.Error??"Output disconnected";n.Disconnect();graph.Notify(n.Name+" stopped. "+error);continue;
+   }
+   if(n.Monitor.Ready){n.Routes.Add(n.Requested);n.Signal.Feed(Math.Max(n.Monitor.Left,n.Monitor.Right));}
+  }
+  Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":"Sound Manager";
+  if(graph.Visible)graph.Invalidate();
+ }
+ void Connect(Port n,Port dest){
+  try{
+   if(n.Input){
+    if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return;}
+    if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
+    if(MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+    n.Disconnect();n.Volume=Position(3);n.Muted=false;n.Requested=dest.Id;
+    n.Monitor=new InputMonitor(n.Id,dest.Id);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return;
+   }
+   if(Same(n.Name,"System sounds"))throw new Exception("System sounds use the Windows default. Select a preset to change it.");
+   if(n.Processes.Count==0){
+    n.Requested=dest==null?null:dest.Id;n.Queued=dest!=null;
+    graph.Notify(n.Queued?"Waiting for "+n.Name+" to play. Keep Sound Manager open.":"Pending connection cancelled.");return;
+   }
+   using(var policy=new AppPolicy())policy.Route(n.Processes,dest==null?null:dest.Id);
+   n.Requested=dest==null?Audio.Current(1):dest.Id;n.Queued=false;countdown=2;
+   graph.Notify(n.Name+" assigned to "+(dest==null?"Windows default":dest.Name)+". If the old route stays solid, restart playback.");
+  }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);}
+ }
+ void Turn(Port n,int value,bool mute){
+  try{
+   if(n.Output){
+    var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
+    n.Volume=(int)level.Value;n.Muted=level.Muted;ReadMaster();return;
+   }
+   if(mute)n.Muted=!n.Muted;else n.Volume=value;
+   if(n.Input){
+    if(n.Monitor!=null)n.Monitor.Gain=n.Muted?0:Gain(n.Volume)/100;
+    return;
+   }
+   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
+   if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
+   if(!mute)c.Value=Gain(n.Volume);
+   c.Muted=n.Muted;c.Include=true;dirty=true;
+   AdjustApp(c,mute);
+   graph.Notify(status.Text);
+  }catch(Exception e){graph.Notify(e.Message);}
+ }
+ partial void SetupGraph(){
+  FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;
+  ClientSize=new Size(1240,660);MinimumSize=Size;
+  ClientSize=new Size(1240,Math.Max(660,Math.Min(740,Screen.FromControl(this).WorkingArea.Height-48)));
+  graph=new Patchbay{Dock=DockStyle.Fill};
+  graph.Link=Connect;graph.Change=Turn;
+  graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
+  graph.Editor=()=>{DrawRows();graph.Visible=false;};
+  Btn("Routing",348,19,120,()=>{graph.Visible=true;graph.BringToFront();graph.Focus();countdown=0;},true);
+  Controls.Add(graph);graph.BringToFront();
+  Disposed+=(s,e)=>{
+   foreach(var n in microphones.Values)n.Disconnect();
+   foreach(var m in inputMeters.Keys)Marshal.ReleaseComObject(m);
+   inputMeters.Clear();
+  };
+ }
+}

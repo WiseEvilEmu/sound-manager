@@ -35,6 +35,13 @@ partial class Mixer {
      foreach(var pair in m.traces)if(Moving(pair.Key))Console.WriteLine("Signal drawn: "+pair.Value);
      foreach(var pair in m.routes)if(Moving(pair.Value))Console.WriteLine("Signal drawn: "+pair.Value.Parent.Controls[0].Text);
     }
+    if(p==m.presets[0]&&Environment.GetEnvironmentVariable("SOUND_PREVIEW")=="1"){
+     m.PerformLayout();
+     using(var preview=new System.Drawing.Bitmap(m.graph.Width,m.graph.Height)){
+      m.graph.DrawToBitmap(preview,m.graph.ClientRectangle);
+      preview.Save("routing-preview.png",System.Drawing.Imaging.ImageFormat.Png);
+     }
+    }
     m.CaptureLevels();
     m.UpdateActivity();
     Console.WriteLine(m.status.Text);

@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+
+sealed partial class Patchbay:System.Windows.Forms.Control {
+ public Action<Port,Port> Link;
+ public Action<Port,int,bool> Change;
+ public Action RefreshAudio,Editor;
+ readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
+ readonly Color[] palette={C(86,224,187),C(150,156,255),C(255,176,105),C(92,193,255),C(239,135,196),C(193,221,108)};
+ readonly Font small=new Font("Segoe UI",9),bold=new Font("Segoe UI",10,FontStyle.Bold),title=new Font("Segoe UI",16,FontStyle.Bold),mono=new Font("Consolas",9),tiny=new Font("Consolas",8);
+ List<Port> apps=new List<Port>(),inputs=new List<Port>(),outputs=new List<Port>();
+ List<Port> left=new List<Port>(),right=new List<Port>();
+ Port cable,turn,hover;
+ Point mouse,origin;
+ int initial,scrollA,scrollB;
+ bool showInputs,virtuals;
+ public string Message{get{return notice;}}
+ string notice="";
+ DateTime until;
+ static Color C(int r,int g,int b){return Color.FromArgb(r,g,b);}
+ public Patchbay(){
+  DoubleBuffered=true;BackColor=bg;TabStop=true;
+  SetStyle(ControlStyles.ResizeRedraw|ControlStyles.Selectable,true);
+  AccessibleName="Audio routing";
+ }
+ protected override void Dispose(bool disposing){
+  if(disposing){small.Dispose();bold.Dispose();title.Dispose();mono.Dispose();tiny.Dispose();}
+  base.Dispose(disposing);
+ }
+ public void Notify(string message){notice=message;until=DateTime.UtcNow.AddSeconds(8);Invalidate();}
+ public void Arrange(IEnumerable<Port> a,IEnumerable<Port> m,IEnumerable<Port> d){
+  if(turn!=null||cable!=null)return;
+  apps=a.OrderByDescending(n=>n.Routes.Count>0).ThenByDescending(n=>n.Queued).ThenBy(n=>n.Name).ToList();
+  inputs=m.OrderBy(n=>n.Virtual).ThenBy(n=>n.Name).ToList();
+  outputs=d.OrderByDescending(n=>n.Default).ThenByDescending(n=>apps.Concat(inputs).Any(x=>x.Routes.Contains(n.Id))).ThenBy(n=>n.Virtual).ThenBy(n=>n.Name).ToList();
+  LayoutNodes();
+ }
+ const int top=126,step=95,w=370;
+ int Rows{get{return Math.Max(1,(Height-163)/step);}}
+ void LayoutNodes(){
+  var all=showInputs?inputs:apps;
+  var sinks=outputs.Where(n=>virtuals||!n.Virtual||all.Any(x=>x.Routes.Contains(n.Id)||x.Requested==n.Id)).ToList();
+  scrollA=Math.Max(0,Math.Min(scrollA,all.Count-Rows));scrollB=Math.Max(0,Math.Min(scrollB,sinks.Count-Rows));
+  left=all.Skip(scrollA).Take(Rows).ToList();right=sinks.Skip(scrollB).Take(Rows).ToList();
+  for(int i=0;i<left.Count;i++){
+   var n=left[i];n.Box=new Rectangle(32,top+step*i,w,86);
+   n.Color=palette[(scrollA+i)%palette.Length];
+  }
+  for(int i=0;i<right.Count;i++){
+   var n=right[i];n.Box=new Rectangle(Width-32-w,top+step*i,w,86);n.Color=mint;
+  }
+  Invalidate();
+ }
+ static GraphicsPath Round(Rectangle r,int radius){
+  int d=radius*2;var p=new GraphicsPath();
+  p.AddArc(r.Left,r.Top,d,d,180,90);p.AddArc(r.Right-d,r.Top,d,d,270,90);
+  p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.Left,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;
+ }
+ void Box(Graphics g,Rectangle r,Color fill,Color edge,int radius=9){
+  using(var path=Round(r,radius))using(var b=new SolidBrush(fill))using(var p=new Pen(edge)){g.FillPath(b,path);g.DrawPath(p,path);}
+ }
+ void T(Graphics g,string str,Font f,Color c,int x,int y,int width,int height,bool center=false){
+  TextRenderer.DrawText(g,str,f,new Rectangle(x,y,width,height),c,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|(center?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
+ }
+ void Chip(Graphics g,Rectangle r,string s,bool on){
+  Box(g,r,on?C(25,63,60):card,on?C(43,128,110):line,7);
+  T(g,s,small,on?mint:text,r.X,r.Y,r.Width,r.Height,true);
+ }
+ static Rectangle Dial(Port n){return new Rectangle(n.Box.Left+297,n.Box.Top+11,48,48);}
+ static Rectangle Mute(Port n){return new Rectangle(n.Box.Left+214,n.Box.Top+9,59,24);}
+ void Knob(Graphics g,Port n){
+  Rectangle r=Dial(n);float sweep=270*n.Volume/100f;
+  using(var p=new Pen(line,5))g.DrawArc(p,r,135,270);
+  Color col=n.Muted?sub:n.Color;
+  using(var p=new Pen(col,4)){p.StartCap=p.EndCap=LineCap.Round;if(sweep>0)g.DrawArc(p,r,135,sweep);}
+  r.Inflate(-5,-5);
+  using(var b=new LinearGradientBrush(r,C(67,79,96),C(33,40,52),90))g.FillEllipse(b,r);
+  double rad=(135+sweep)*Math.PI/180;
+  using(var p=new Pen(text,2))g.DrawLine(p,r.X+19+(float)Math.Cos(rad)*10,r.Y+19+(float)Math.Sin(rad)*10,r.X+19+(float)Math.Cos(rad)*17,r.Y+19+(float)Math.Sin(rad)*17);
+  T(g,n.Volume+"%",mono,col,r.X-12,n.Box.Top+57,62,21,true);
+ }
+ void Meter(Graphics g,Port n){
+  int x=n.Box.X+18,y=n.Box.Y+42;
+  var sig=n.Signal;
+  const int bars=52;
+  for(int i=0;i<bars;i++){
+   Color c=i>=49?C(255,99,104):i>=41?amber:mint;
+   bool lit=i<sig.Level*bars||sig.Hold>0&&i==(int)(sig.Hold*(bars-1));
+   using(var b=new SolidBrush(lit?c:Color.FromArgb(38,c)))g.FillRectangle(b,x+i*5,y,4,11);
+  }
+  foreach(int db in new[]{-60,-48,-36,-24,-12,-6,0}){
+   int dx=x+(db+60)*258/60;
+   T(g,db.ToString(),tiny,db>=-6?amber:sub,dx-13,y+13,26,17,true);
+  }
+ }
+ void Node(Graphics g,Port n){
+  var r=n.Box;int x=r.Left,y=r.Top;
+  bool hit=n==hover||n==turn||n==cable;
+  Box(g,r,hit?C(35,46,59):card,hit?n.Color:line,12);
+  string name=n.Name.Replace("Headphones (2- Elgato Wave:3)","Wave:3 headphones")
+   .Replace("Speakers (Audioengine 2+)","Audioengine 2+")
+   .Replace("Headphones (BTD 600)","BTD 600 headphones")
+   .Replace("Mic In (2- Elgato Wave:3)","Wave:3 microphone");
+  if(n.Virtual)name="Virtual  /  "+name;
+  if(n.Output&&n.Default)name="★  "+name;
+  if(n.Input&&n.Monitor!=null)name="●  "+name;
+  T(g,name,bold,n.Default?mint:text,x+17,y+6,193,29);
+  bool idle=!n.Output&&!n.Input&&n.Routes.Count==0;
+  string tag=n.Muted?"Muted":n.Input&&n.Monitor==null?"Off":"Mute";
+  var m=Mute(n);
+  Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
+  T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
+  if(idle)T(g,n.Queued?"Waiting for playback":"Idle",mono,sub,x+17,y+37,250,32);
+  else Meter(g,n);
+  Knob(g,n);
+  var j=n.Jack;
+  using(var b=new SolidBrush(bg))g.FillEllipse(b,j.X-9,j.Y-9,18,18);
+  using(var p=new Pen(n.Color,2))g.DrawEllipse(p,j.X-8,j.Y-8,16,16);
+  if(hit||n.Routes.Count>0||n.Output&&left.Any(a=>a.Routes.Contains(n.Id)))
+   using(var b=new SolidBrush(n.Color))g.FillEllipse(b,j.X-4,j.Y-4,8,8);
+ }
+ void Wire(Graphics g,Point a,Point b,Color c,bool pending,bool hot){
+  int dx=(int)((b.X-a.X)*0.52);
+  using(var path=new GraphicsPath()){
+   path.AddBezier(a,new Point(a.X+dx,a.Y),new Point(b.X-dx,b.Y),b);
+   using(var p=new Pen(bg,8))g.DrawPath(p,path);
+   using(var p=new Pen(c,hot?4:2.5f)){
+    if(pending)p.DashStyle=DashStyle.Dash;
+    g.DrawPath(p,path);
+   }
+  }
+ }
+ Rectangle StopInputs{get{return new Rectangle(Width/2-140,17,280,36);}}
+ Rectangle Presets{get{return new Rectangle(Width-170,17,138,36);}}
+ Rectangle RefreshButton{get{return new Rectangle(Width-272,17,90,36);}}
+ Rectangle VirtualButton{get{return new Rectangle(Width-205,85,173,30);}}
+ Rectangle AppsButton=new Rectangle(32,85,105,30),InputsButton=new Rectangle(145,85,112,30);
+ protected override void OnPaint(PaintEventArgs e){
+  var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+  using(var b=new SolidBrush(C(38,45,57)))for(int x=16;x<Width;x+=22)for(int y=140;y<Height-52;y+=22)g.FillRectangle(b,x,y,2,2);
+  using(var b=new SolidBrush(mint))for(int i=0;i<5;i++){int h=new[]{10,22,32,17,9}[i];g.FillRectangle(b,32+i*6,35-h/2,4,h);}
+  T(g,"Sound Manager",title,text,76,9,215,50);
+  T(g,"/   ROUTING",mono,sub,263,9,130,52);
+  int monitored=inputs.Count(n=>n.Monitor!=null);
+  if(monitored>0)Chip(g,StopInputs,"Stop input monitoring ("+monitored+")",true);
+  else T(g,"Drag knob up or down   ·   Shift for fine control",small,sub,Width/2-200,9,400,52,true);
+  Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
+  using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
+  Chip(g,AppsButton,"Apps   "+apps.Count,!showInputs);Chip(g,InputsButton,"Inputs   "+inputs.Count,showInputs);
+  T(g,"OUTPUTS",bold,text,Width-402,85,160,30);
+  Chip(g,VirtualButton,virtuals?"Hide unused virtual":"Show virtual outputs",virtuals);
+  T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
+  foreach(var n in left){
+   foreach(string id in n.Routes){
+    var dest=right.Find(d=>d.Id==id);
+    if(dest!=null){
+     bool focus=n==hover||dest==hover;
+     Wire(g,n.Jack,dest.Jack,hover!=null&&!focus?Color.FromArgb(88,n.Color):n.Color,false,focus);
+    }
+    else{
+     var d=outputs.Find(x=>x.Id==id);
+     if(d!=null)T(g,"→ "+d.Name,small,n.Color,n.Jack.X+18,n.Jack.Y-12,Width-855,24);
+    }
+   }
+   if(n.Requested!=null&&!n.Routes.Contains(n.Requested)){
+    var dest=right.Find(d=>d.Id==n.Requested);
+    if(dest!=null)Wire(g,n.Jack,dest.Jack,amber,true,false);
+   }
+  }
+  if(cable!=null)Wire(g,cable.Jack,mouse,cable.Color,false,true);
+  foreach(var n in left.Concat(right))Node(g,n);
+  if(left.Count==0)T(g,"No sources available",small,sub,32,top,w,45,true);
+  int count=showInputs?inputs.Count:apps.Count;
+  int total=outputs.Count(n=>virtuals||!n.Virtual||(showInputs?inputs:apps).Any(a=>a.Routes.Contains(n.Id)||a.Requested==n.Id));
+  if(count>Rows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+"  ↕",mono,sub,280,85,125,30,true);
+  if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-319,85,108,30,true);
+  string hint="Drag a source jack to an output   ·   Right-click to reset   ·   Scroll a column for more   ·   ★ Windows default";
+  if(hover!=null){
+   hint=(hover.Virtual?"Virtual  /  ":"")+hover.Name+"    /    "+(hover.Output?"Master volume":hover.Input?(hover.Monitor==null?"Drag to an output to monitor":"Right-click to disconnect"):string.Join(", ",outputs.Where(d=>hover.Routes.Contains(d.Id)).Select(d=>d.Name)));
+   if(hover.Output)hint+="   ·   "+string.Join(", ",apps.Concat(inputs).Where(n=>n.Routes.Contains(hover.Id)).Select(n=>n.Name));
+   if(hover.Requested!=null&&!hover.Routes.Contains(hover.Requested))hint+="   ·   Waiting for "+outputs.Where(d=>d.Id==hover.Requested).Select(d=>d.Name).FirstOrDefault();
+  }
+  T(g,DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
+  T(g,"●  Active",small,mint,Width-273,Height-43,95,42);
+  T(g,"- -  Pending",small,amber,Width-171,Height-43,120,42);
+ }
+ Port Hit(Point p){return left.Concat(right).FirstOrDefault(n=>Rectangle.Inflate(n.Box,11,0).Contains(p));}
+ protected override void OnResize(EventArgs e){base.OnResize(e);if(apps!=null)LayoutNodes();}
+ protected override void OnMouseDown(MouseEventArgs e){
+  Focus();mouse=origin=e.Location;
+  var n=Hit(mouse);
+  if(e.Button==MouseButtons.Right){if(n!=null&&!n.Output)Link(n,null);return;}
+  if(e.Button!=MouseButtons.Left)return;
+  if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitor!=null)){
+   foreach(var input in inputs.Where(i=>i.Monitor!=null))input.Disconnect();
+   Notify("All input monitoring stopped.");return;
+  }
+  if(Presets.Contains(mouse)){Editor();return;}
+  if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
+  if(VirtualButton.Contains(mouse)){virtuals=!virtuals;scrollB=0;LayoutNodes();return;}
+  if(AppsButton.Contains(mouse)||InputsButton.Contains(mouse)){
+   showInputs=InputsButton.Contains(mouse);scrollA=scrollB=0;LayoutNodes();return;
+  }
+  if(n==null)return;
+  if(n.Unavailable){Notify("This output is unavailable. Try Refresh.");return;}
+  if(Mute(n).Contains(mouse)||Rectangle.Inflate(Dial(n),4,8).Contains(mouse)){
+   if(n.Input&&n.Monitor==null){Notify("Connect an input before changing its monitor level.");return;}
+   if(Mute(n).Contains(mouse))Change(n,n.Volume,true);
+   else{turn=n;initial=n.Volume;Capture=true;}
+  }else if(!n.Output){cable=n;Capture=true;}
+  Invalidate();
+ }
+ protected override void OnMouseMove(MouseEventArgs e){
+  mouse=e.Location;hover=Hit(mouse);
+  if(turn!=null){
+   int value=Math.Max(0,Math.Min(100,initial+(origin.Y-mouse.Y+mouse.X-origin.X)/((ModifierKeys&Keys.Shift)!=0?5:1)));
+   if(value!=turn.Volume)Change(turn,value,false);
+  }
+  Cursor=hover==null?Cursors.Default:Dial(hover).Contains(mouse)?Cursors.SizeNS:Cursors.Hand;
+  Invalidate();
+ }
+ protected override void OnMouseUp(MouseEventArgs e){
+  var from=cable;turn=cable=null;Capture=false;
+  var to=Hit(e.Location);
+  if(from!=null&&to!=null&&to.Output)Link(from,to);
+  Invalidate();
+ }
+ protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)turn=cable=null;}
+ protected override void OnMouseLeave(EventArgs e){hover=null;Invalidate();}
+ protected override void OnMouseWheel(MouseEventArgs e){
+  var n=Hit(e.Location);int delta=Math.Sign(e.Delta);
+  if(cable==null&&n!=null&&Dial(n).Contains(e.Location)&&(!n.Input||n.Monitor!=null)){
+   Change(n,Math.Max(0,Math.Min(100,n.Volume+delta)),false);return;
+  }
+  if(e.X<Width/2)scrollA-=delta;else scrollB-=delta;
+  LayoutNodes();
+ }
+}

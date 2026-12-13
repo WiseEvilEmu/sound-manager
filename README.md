@@ -2,6 +2,16 @@
 
 Run SoundManager.exe on Windows. Wave Link is not required.
 
+## Routing view
+
+Sound Manager opens on a graph of Windows playback sessions. Apps and recording inputs are on the left. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Virtual channels in use stay visible. Show virtual outputs reveals the rest.
+
+- Drag an app's round connector onto an output card. Windows saves that app assignment across launches, including its communications role. Right-click an active app to return it to Windows default. An idle app waits for playback while Sound Manager stays open. Right-click to cancel a pending drag.
+- A solid cable represents an open playback session, even if silent. A dashed amber cable shows a requested destination awaiting an active session. Apps may keep their old device until playback restarts. Wave Link can also restore its own assignments. The graph shows Windows sessions and does not infer internal connections within third-party mixers.
+- Drag a knob up or down, hold Shift for finer steps, or use the wheel over the knob. The segmented meters show the strongest session peak per app in dBFS, with a short peak hold. Output knobs control device master volume. App knobs use the curve selected in Preset mixer.
+- On Inputs, drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Each input supports one destination. The knob controls the monitor feed only. Right-click that input or use Stop input monitoring. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Monitoring is never restored automatically. No audio is saved.
+- Open Preset mixer for preset editing, master recall, detailed input waveforms and app curves. Use Routing to return. Windows app pins are separate from saved presets. An explicit pin can override a default-device change.
+
 ## Master output
 
 The app initially selects the first preset matching the current Windows playback device when possible. The master strip always controls the device shown in Playback output, even when a different device is playing. Its meter shows the signal on that device. Moving the slider or toggling Mute immediately changes Windows device volume or mute without altering app levels. The display follows changes from Windows and volume keys.
@@ -32,13 +42,13 @@ Keep Sound Manager open so it can apply the mix to new sessions every 1.5 second
 
 ## Scope
 
-Each preset targets one playback device. All sessions with the same process name share one setting. Capture uses the first session per process name. Separate browser tabs, virtual inputs, microphone processing, simultaneous monitor and stream mixes, and rerouting pinned apps are outside this version. The active label identifies the last applied draft. Live app controls update the matching running preset. Apply again for other draft changes.
+Each preset targets one playback device. All sessions with the same process name share one setting. Capture uses the first session per process name. Separate browser tabs, virtual inputs, microphone processing, simultaneous monitor and stream mixes, and mixing an app to several destinations simultaneously are outside this version. The active label identifies the last applied draft. Live app controls update the matching running preset. Apply again for other draft changes.
 
 Presets are stored in %LOCALAPPDATA%\Sound Manager\Presets.xml after the first save. The preceding save is kept as Presets.xml.bak. No installer, network access or startup service is required.
 
 ## Development
 
-Run build.cmd to compile using the Windows .NET Framework 4.x compiler. Run test.cmd for simulated control tests and a silent slider test that only adjusts its own session, plus a read-only audio capture and temporary-file roundtrip check on the two configured devices. Windows Core Audio handles session levels. Default playback selection uses the undocumented Windows IPolicyConfig interface, which may change with OS updates. Switching and session writes are separate operations. If a write fails, earlier changes can remain applied.
+Run build.cmd to compile using the Windows .NET Framework 4.x compiler. Run test.cmd for simulated control tests and a silent slider and drag test that adjusts only its own session and restores its default route, plus a read-only audio capture and temporary-file roundtrip check on the two configured devices. Windows Core Audio handles session levels. Default playback selection uses the undocumented Windows IPolicyConfig interface, which may change with OS updates. Switching and session writes are separate operations. If a write fails, earlier changes can remain applied.
 
 ## Live activity
 
