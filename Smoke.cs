@@ -93,6 +93,13 @@ partial class Mixer {
   }
   using(var m=new Mixer()){
    if(m.presets[2].Master==null||m.presets[0].Master!=null||m.presets.Count!=3||m.presets[2].Name!="Test"||!m.presets[2].Channels.Exists(x=>x.Include))throw new Exception("Roundtrip failed");
+   if(m.presets.Any(p=>p.Groups.Count!=1||p.Groups[0].Name!="Studio"))throw new Exception("Legacy group migration failed");
+   m.LoadPreset(m.presets[0]);
+   m.ToggleExpanded(m.draft.Groups.Single());
+   if(m.dirty||m.presets.Any(p=>p.Groups[0].Expanded))throw new Exception("Shared collapse failed");
+   m.LoadPreset(m.presets[1]);
+   m.ToggleExpanded(m.draft.Groups.Single());
+   if(m.dirty||m.presets.Any(p=>!p.Groups[0].Expanded))throw new Exception("Shared expand failed");
    if(m.presets[2].Channels[0].Value!=0.01f||m.Position(m.presets[2].Channels[1].Value)!=50)throw new Exception("Saved gain changed");
    m.LoadPreset(m.presets[2]);
    var input=new Port{Id="test-mic",Input=true};
@@ -108,6 +115,14 @@ partial class Mixer {
    if(m.draft.Channels.Find(x=>x.Name=="IdleTestApp").ExtraOutputs.Single()!=m.presets[1].DeviceId)throw new Exception("Extra output roundtrip failed");
    m.draft.Outputs[0].Value=41;
    if(m.presets[2].Outputs[0].Value!=19)throw new Exception("Draft leaked into saved settings");
+   var layout=m.presets[2].Groups.Select(g=>g.Copy()).ToList();
+   layout[0].Name="Shared studio";
+   layout[0].Members.Add(new GroupMember{Id="Extra",Name="Extra"});
+   layout[0].Members[0].Weight=0.25f;layout[0].Members[0].RestoreSound=true;
+   m.SaveLayout(layout);
+   if(!m.dirty||m.draft.Outputs[0].Value!=41||m.presets[2].Outputs[0].Value!=19||
+      m.presets.Any(p=>p.Groups[0].Members[0].RestoreSound||p.Groups[0].Members[0].Weight!=1))
+    throw new Exception("Shared group edit saved draft audio");
    Console.WriteLine("Header save, picker, app routes, output levels and isolated drafts OK");
    Console.WriteLine("Fractional and whole-number preset roundtrip OK");
    m.running=m.presets[2].Copy();
@@ -119,6 +134,10 @@ partial class Mixer {
   }
   using(var m=new Mixer()){
    if(m.presets[2].Name!="Studio & Games"||m.presets[2].InputGains.Single().Db!=6)throw new Exception("Rename did not persist");
+   if(m.presets.Any(p=>p.Groups.Single().Name!="Shared studio"||p.Groups[0].Members.Count!=3))throw new Exception("Group edit did not persist");
+   m.SaveLayout(new System.Collections.Generic.List<SourceGroup>());
+   if(m.presets.Any(p=>p.Groups.Count!=0))throw new Exception("Ungroup did not propagate");
+   Console.WriteLine("Shared group migration, expand, edit, draft isolation and ungroup OK");
    m.LoadPreset(m.presets[2]);
    m.running=m.presets[2].Copy();
    var mic=new Port{Id="synthetic",Input=true};mic.SetGain(7);m.microphones.Add(mic.Id,mic);

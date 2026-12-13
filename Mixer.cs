@@ -74,6 +74,7 @@ partial class Mixer:Form {
  partial void RefreshInputs();
  partial void SetupActivity();
  partial void SetupGraph();
+ partial void ShareExistingGroups();
  partial void UpdatePicker();
  partial void RestoreInputGains();
  partial void PresetNotice(string message);
@@ -284,6 +285,7 @@ partial class Mixer:Form {
     presets.Add(draft);
    }
   }
+  ShareExistingGroups();
   var initial=presets[0];
   try{string current=Audio.Current(1);initial=presets.Find(p=>p.DeviceId==current)??initial;}catch(Exception){}
   LoadPreset(initial);

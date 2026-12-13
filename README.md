@@ -30,7 +30,7 @@ Uncheck an app to hide it, check it again to restore it, or choose **Show all**.
 
 ## Groups
 
-Click **+ Group** beside **Manage apps**. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear once in the combined source list.
+Click **+ Group** beside **Manage apps**. Name the group, check two or more sources and choose **Create group**. Group names, order, membership and expansion are saved automatically across every preset. Each source belongs to at most one group. Volume, mute, input gain and app routing remain specific to the preset. Click **Save** to keep those audio edits.
 
 - Click a group name to expand or collapse it. Use **Edit** to rename it, change membership or ungroup. Ungrouping leaves playback and routing intact.
 - The group knob shows the highest member knob position and scales the other members proportionally. The meter shows the strongest member peak. Group mute remembers which members were already muted. Expand the group to adjust individual levels and connections.

@@ -5,6 +5,50 @@ using System.Linq;
 using System.Windows.Forms;
 
 partial class Mixer {
+ static bool SameSource(GroupMember a,GroupMember b){return a.Input==b.Input&&Same(a.Id,b.Id);}
+ // Share the layout, but keep balance and mute restoration local to each mix.
+ static List<SourceGroup> LayoutFor(List<SourceGroup> layout,Preset preset){
+  var previous=preset.Groups.SelectMany(g=>g.Members).ToList();
+  var result=layout.Select(g=>g.Copy()).ToList();
+  foreach(var member in result.SelectMany(g=>g.Members)){
+   var old=previous.Find(m=>SameSource(m,member));
+   member.Weight=old==null?1:old.Weight;
+   member.RestoreSound=old!=null&&old.RestoreSound;
+  }
+  return result;
+ }
+ partial void ShareExistingGroups(){
+  // Merge legacy layouts in saved order. A source can belong to only one group.
+  var layout=new List<SourceGroup>();
+  foreach(var group in presets.SelectMany(p=>p.Groups)){
+   var dest=layout.Find(g=>Same(g.Name,group.Name));
+   var additions=group.Members.Where(m=>!layout.Any(g=>g.Members.Any(x=>SameSource(m,x)))).ToList();
+   if(dest==null){
+    if(additions.Count<2)continue;
+    dest=new SourceGroup{Name=group.Name,Expanded=group.Expanded};
+    layout.Add(dest);
+   }
+   dest.Members.AddRange(additions);
+  }
+  foreach(var p in presets)p.Groups=LayoutFor(layout,p);
+ }
+ void SaveLayout(List<SourceGroup> layout){
+  // Write from saved presets so layout changes never commit unsaved audio edits.
+  var next=presets.Select(p=>p.Copy()).ToList();
+  foreach(var p in next)p.Groups=LayoutFor(layout,p);
+  WritePresets(next);
+  for(int i=0;i<presets.Count;i++)presets[i].Groups=next[i].Groups;
+  draft.Groups=layout;
+  ArrangeGroups();
+ }
+ void ToggleExpanded(SourceGroup group){
+  var layout=draft.Groups.ToList();
+  int index=layout.IndexOf(group);
+  if(index<0)return;
+  var updated=group.Copy();updated.Expanded=!group.Expanded;
+  layout[index]=updated;
+  SaveLayout(layout);
+ }
  readonly Dictionary<SourceGroup,Port> groupNodes=new Dictionary<SourceGroup,Port>();
  static bool Matches(GroupMember m,Port n){return m.Input==n.Input&&Same(m.Id,n.Id);}
  static bool Adjustable(Port n){return !n.Unavailable&&(!n.Input||n.Monitor!=null);}
@@ -120,7 +164,7 @@ partial class Mixer {
      Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(34,44,57),ForeColor=Color.White,AccessibleName="Group members"},22,155,466,265,f);
    foreach(var item in options)list.Items.Add((item.Input?"Input    ·    ":"App      ·    ")+item.Name+
     (!item.Input&&hiddenApps.Contains(item.Id)?" (hidden)":"") ,selected.Members.Contains(item));
-   var feedback=Caption("Grouping does not change playback or open microphones.",22,426,466,32,9,false,f);
+   var feedback=Caption("Group changes are saved automatically across all presets.",22,426,466,32,9,false,f);
    var ok=Place(new Button{Text=existing==null?"Create group":"Update group",FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(82,232,187),ForeColor=ink},348,477,140,37,f);
    var cancel=Place(new Button{Text="Cancel",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel},244,477,92,37,f);
    if(existing!=null)Place(new Button{Text="Ungroup",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.No},22,477,108,37,f);
@@ -135,16 +179,15 @@ partial class Mixer {
     f.DialogResult=DialogResult.OK;
    };
    var result=f.ShowDialog(this);
-   if(result==DialogResult.No)draft.Groups.Remove(existing);
+   var layout=draft.Groups.ToList();
+   if(result==DialogResult.No)layout.Remove(existing);
    else if(result==DialogResult.OK){
-    if(existing!=null)draft.Groups[draft.Groups.IndexOf(existing)]=selected;
-    else draft.Groups.Insert(0,selected);
-    foreach(var item in selected.Members.Where(x=>!x.Input)){
-     var source=AppNode(item.Id);Add(source.Name,Gain(source.Volume),source.Muted,false);
-    }
+    if(existing!=null)layout[layout.IndexOf(existing)]=selected;
+    else layout.Insert(0,selected);
    }else return;
-   dirty=true;ArrangeGroups();graph.ShowGroup(result==DialogResult.OK?selected:null);
-   graph.Notify("Group layout updated. Save to keep it in "+draft.Name+".");
+   SaveLayout(layout);
+   graph.ShowGroup(result==DialogResult.OK?selected:null);
+   graph.Notify("Group layout saved for all presets.");
   }
  }
 }

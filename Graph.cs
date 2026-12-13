@@ -350,7 +350,7 @@ partial class Mixer {
   graph.WillMute=WillMute;
   graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
   graph.EditGroup=g=>Run(()=>EditGroup(g));
-  graph.ToggleGroup=g=>{g.Expanded=!g.Expanded;dirty=true;graph.Reflow();};
+  graph.ToggleGroup=g=>Run(()=>ToggleExpanded(g));
   graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
   Controls.Add(graph);
   Disposed+=(s,e)=>{
