@@ -268,9 +268,9 @@ partial class Mixer {
  }
  void UpdateActivity(){
   foreach(var item in inputs.Controls)if(item is InputStrip)((InputStrip)item).Tick();
-  if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitor!=null))return;
+  if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitor!=null))return;
   if(--countdown<=0){
-   countdown=40;
+   countdown=applications.Values.Any(n=>n.Queued)?10:40;
    try{ScanSessions();}catch(Exception){failures++;}
   }
   var sounding=new HashSet<string>();

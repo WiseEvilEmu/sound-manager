@@ -91,7 +91,7 @@ partial class Mixer {
    graph.Notify("Output unavailable for "+draft.Name+". Choose another device in Preset mixer.");return;
   }
   ApplyMix();
-  graph.Notify(routeError??("Applied "+title.Text+". Dashed cables are waiting for playback."));
+  graph.Notify(routeError??("Applied "+title.Text+"."));
  }
  void RecordRoute(Port node,Port sink){
   var c=draft.Channels.Find(x=>Same(x.Name,node.Name));
@@ -146,9 +146,8 @@ partial class Mixer {
     if(device==null){missing.Add(node.Name);continue;}
     destination=new Port{Id=device.Id,Name=device.Name,Output=true};
    }
-   if(node.Processes.Count==0){
-    node.Requested=destination==null?null:destination.Id;node.Queued=true;
-   }else if(!SetRoute(node,destination))missing.Add(node.Name);
+   if(!SetRoute(node,destination))missing.Add(node.Name);
+   else if(destination==null&&node.Requested==null)node.Queued=true;
   }
   if(missing.Count>0)routeError="Some settings could not be restored. Check "+string.Join(", ",missing)+".";
   countdown=0;

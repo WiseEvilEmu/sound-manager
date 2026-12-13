@@ -12,9 +12,19 @@ sealed partial class Port {
  public IEnumerable<string> Connected{
   get{return Detached?Enumerable.Empty<string>():Routes.Union(Feeds.Values.Where(f=>f.Ready&&f.Frames>0).Select(f=>f.Destination));}
  }
- public IEnumerable<string> Waiting{
-  get{return Extras.Concat(Requested==null?Enumerable.Empty<string>():new[]{Requested}).Except(Connected);}
+ // Wires show the chosen mix. Connected remains the observed audio state.
+ public IEnumerable<string> Assigned{
+  get{
+   if(Detached)return Enumerable.Empty<string>();
+   if(Members!=null)return Members.SelectMany(m=>m.Assigned).Distinct();
+   return (Requested==null?Routes.AsEnumerable():new[]{Requested}).Union(Extras);
+  }
  }
+ public bool NeedsRestart{
+  get{return Members!=null?Members.Any(m=>m.NeedsRestart):
+   Requested!=null&&Routes.Any(id=>id!=Requested)&&DateTime.UtcNow>=CheckAfter;}
+ }
+ public DateTime CheckAfter;
  public void StopCopy(string id){
   Extras.Remove(id);
   foreach(var pair in Feeds.Where(x=>x.Value.Destination==id).ToList()){
@@ -42,7 +52,7 @@ partial class Mixer {
   int muted=0,failed=0;
   bool moving=false;
   foreach(var n in node.Members??new List<Port>{node}){
-   if(!n.Connected.Contains(id)&&!n.Waiting.Contains(id))continue;
+   if(!n.Assigned.Contains(id))continue;
    if(n.Input){n.StopCopy(id);continue;}
    if(!n.Routes.Contains(id)&&n.Requested!=id){
     n.StopCopy(id);StoreCopies(n);continue;
@@ -63,7 +73,7 @@ partial class Mixer {
   }
   if(node.Group!=null)Summarize(node);
   graph.Notify(failed>0?"Could not remove every connection. Check the Windows mixer.":
-   node.Name+"   /   "+dest.Name+(moving?"   ·   Moving playback. Restart playback if the old wire stays solid.":" removed.")+
+   node.Name+"   /   "+dest.Name+(moving?"   ·   Playback reassigned.":" removed.")+
    (muted>0?"   ·   Last output muted. Unmute to restore.":""));
  }
  void StartInput(Port n,Port sink){

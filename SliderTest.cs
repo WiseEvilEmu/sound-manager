@@ -71,10 +71,21 @@ partial class Mixer {
       m.RemoveWire(node,dest);
       if(!policy.Read(pid,1).Contains(id))throw new Exception("Pending removal failed");
       m.graph.ExerciseDrag(node,dest);
+      if(!node.Assigned.SequenceEqual(new[]{dest.Id})||m.countdown!=0)throw new Exception("Route did not update on drop");
+      node.CheckAfter=DateTime.UtcNow.AddSeconds(-1);
+      if(!node.NeedsRestart||!node.Connected.Contains(id))throw new Exception("Old session not flagged");
       for(int role=0;role<3;role++)if(!policy.Read(pid,role).Contains(dest.Id))throw new Exception("Assignment failed "+m.graph.Message);
       Console.WriteLine("Silent app dragged to "+dest.Name);
       m.graph.ExerciseReset(node);
       if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))throw new Exception("Right-click reset failed");
+      client.Stop();
+      try{
+       m.ScanSessions();
+       if(node.Processes.Count!=0)throw new Exception("Paused session still active");
+       m.graph.ExerciseDrag(node,dest);
+       if(node.Queued||!policy.Read(pid,1).Contains(dest.Id))throw new Exception("Paused route delayed");
+       Console.WriteLine("Paused app assigned immediately");
+      }finally{client.Start();}
      }finally{policy.Route(new[]{pid},null);}
      if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))throw new Exception("Reset failed");
      Console.WriteLine("Windows default restored for test app");

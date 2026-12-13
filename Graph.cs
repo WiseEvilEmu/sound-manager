@@ -106,6 +106,7 @@ partial class Mixer {
     }else SetRoute(n,n.Requested==null?null:endpoints[n.Requested]);
    }
    if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
+   if(n.Requested!=null&&!n.Queued&&DateTime.UtcNow<n.CheckAfter)countdown=Math.Min(countdown,3);
    ReconcileCopies(n);
    if(n.Extras.Count==0&&n.Routes.Count==0&&!n.Queued&&n.Requested==null&&!draft.Channels.Any(c=>Same(c.Name,n.Id)))applications.Remove(n.Id);
   }
@@ -140,15 +141,30 @@ partial class Mixer {
     n.Disconnect();StartInput(n,dest);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
    }
    if(Same(n.Name,"System sounds"))throw new Exception("System sounds use the Windows default. Select a preset to change it.");
-   if(n.Processes.Count==0){
+   // Paused apps can have a Windows session even without an active meter.
+   var ids=new HashSet<int>(n.Processes);
+   if(ids.Count==0){
+    foreach(var device in endpoints.Keys){
+     try{
+      Audio.Visit(device,(name,instance,v)=>{
+       if(!Same(name,n.Name))return;
+       int pid;((Control)v).Pid(out pid);
+       if(pid>0&&pid!=selfId)ids.Add(pid);
+      });
+     }catch(COMException){}
+    }
+   }
+   if(ids.Count==0){
     n.Detached=false;
     n.Requested=dest==null?null:dest.Id;n.Queued=dest!=null;
-    graph.Notify(n.Queued?"Waiting for "+n.Name+" to play. Keep Sound Manager open.":"Pending connection cancelled.");return true;
+    countdown=0;
+    graph.Notify(n.Queued?"Will route "+n.Name+" when it starts playing.":"Connection cancelled.");return true;
    }
-   using(var policy=new AppPolicy())policy.Route(n.Processes,dest==null?null:dest.Id);
+   using(var policy=new AppPolicy())policy.Route(ids,dest==null?null:dest.Id);
    n.Detached=false;
-   n.Requested=dest==null?Audio.Current(1):dest.Id;n.Queued=false;countdown=2;
-   graph.Notify(n.Name+" assigned to "+(dest==null?"Windows default":dest.Name)+". If the old route stays solid, restart playback.");
+   n.Requested=dest==null?Audio.Current(1):dest.Id;n.Queued=false;countdown=0;
+   n.CheckAfter=DateTime.UtcNow.AddMilliseconds(800);
+   graph.Notify(n.Name+" assigned to "+(dest==null?"Windows default":dest.Name)+".");
    return true;
   }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);return false;}
  }
