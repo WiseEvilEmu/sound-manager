@@ -2,6 +2,12 @@
 
 Run SoundManager.exe on Windows. Wave Link is not required.
 
+## Quick presets
+
+Choose a preset from the top dropdown to load it and switch playback immediately. Save writes your edits to the selected preset. Save as creates a named copy. Apply recalls the current draft without saving. An asterisk marks unsaved changes. When switching with edits, choose whether to save, discard or cancel. Live audio changes can persist even when the draft is discarded.
+
+The graph saves app connections you explicitly drag, per-app volume and mute edits, and output knobs you adjust. Other live Windows routes are not captured automatically. Switching away from a managed route during a session returns the app to Windows default unless the next preset specifies a destination. Idle apps wait for playback. Input monitoring remains session-only. Open Preset mixer to change the main playback device, manage the app list or delete a preset.
+
 ## Routing view
 
 Sound Manager opens on a graph of Windows playback sessions. Apps and recording inputs are on the left. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Virtual channels in use stay visible. Show virtual outputs reveals the rest.
@@ -10,7 +16,7 @@ Sound Manager opens on a graph of Windows playback sessions. Apps and recording 
 - A solid cable represents an open playback session, even if silent. A dashed amber cable shows a requested destination awaiting an active session. Apps may keep their old device until playback restarts. Wave Link can also restore its own assignments. The graph shows Windows sessions and does not infer internal connections within third-party mixers.
 - Drag a knob up or down, hold Shift for finer steps, or use the wheel over the knob. The segmented meters show the strongest session peak per app in dBFS, with a short peak hold. Output knobs control device master volume. App knobs use the curve selected in Preset mixer.
 - On Inputs, drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Each input supports one destination. The knob controls the monitor feed only. Right-click that input or use Stop input monitoring. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Monitoring is never restored automatically. No audio is saved.
-- Open Preset mixer for preset editing, master recall, detailed input waveforms and app curves. Use Routing to return. Windows app pins are separate from saved presets. An explicit pin can override a default-device change.
+- Open Preset mixer for preset editing, master recall, detailed input waveforms and app curves. Use Routing to return. Saved app connections use Windows per-app pins. An explicit pin can override a default-device change.
 
 ## Master output
 

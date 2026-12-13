@@ -99,7 +99,7 @@ partial class Mixer {
     Port dest;
     if(n.Requested!=null&&!endpoints.TryGetValue(n.Requested,out dest)){
      graph.Notify("Output disconnected. Connect "+n.Name+" again.");n.Requested=null;
-    }else Connect(n,n.Requested==null?null:endpoints[n.Requested]);
+    }else SetRoute(n,n.Requested==null?null:endpoints[n.Requested]);
    }
    if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
    if(n.Routes.Count==0&&!n.Queued&&n.Requested==null&&!draft.Channels.Any(c=>Same(c.Name,n.Id)))applications.Remove(n.Id);
@@ -121,32 +121,40 @@ partial class Mixer {
    if(n.Monitor.Ready){n.Routes.Add(n.Requested);n.Signal.Feed(Math.Max(n.Monitor.Left,n.Monitor.Right));}
   }
   Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":"Sound Manager";
-  if(graph.Visible)graph.Invalidate();
+  if(graph.Visible){
+   string caption=dirty?"Save *":"Save";
+   if(quickSave.Text!=caption)quickSave.Text=caption;
+   graph.Invalidate();
+  }
  }
  void Connect(Port n,Port dest){
+  if(SetRoute(n,dest)&&!n.Input)RecordRoute(n,dest);
+ }
+ bool SetRoute(Port n,Port dest){
   try{
    if(n.Input){
-    if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return;}
+    if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return true;}
     if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
-    if(MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+    if(MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
     n.Disconnect();n.Volume=Position(3);n.Muted=false;n.Requested=dest.Id;
-    n.Monitor=new InputMonitor(n.Id,dest.Id);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return;
+    n.Monitor=new InputMonitor(n.Id,dest.Id);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
    }
    if(Same(n.Name,"System sounds"))throw new Exception("System sounds use the Windows default. Select a preset to change it.");
    if(n.Processes.Count==0){
     n.Requested=dest==null?null:dest.Id;n.Queued=dest!=null;
-    graph.Notify(n.Queued?"Waiting for "+n.Name+" to play. Keep Sound Manager open.":"Pending connection cancelled.");return;
+    graph.Notify(n.Queued?"Waiting for "+n.Name+" to play. Keep Sound Manager open.":"Pending connection cancelled.");return true;
    }
    using(var policy=new AppPolicy())policy.Route(n.Processes,dest==null?null:dest.Id);
    n.Requested=dest==null?Audio.Current(1):dest.Id;n.Queued=false;countdown=2;
    graph.Notify(n.Name+" assigned to "+(dest==null?"Windows default":dest.Name)+". If the old route stays solid, restart playback.");
-  }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);}
+   return true;
+  }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);return false;}
  }
  void Turn(Port n,int value,bool mute){
   try{
    if(n.Output){
     var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
-    n.Volume=(int)level.Value;n.Muted=level.Muted;ReadMaster();return;
+    n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);ReadMaster();return;
    }
    if(mute)n.Muted=!n.Muted;else n.Volume=value;
    if(n.Input){
@@ -166,6 +174,7 @@ partial class Mixer {
   ClientSize=new Size(1240,660);MinimumSize=Size;
   ClientSize=new Size(1240,Math.Max(660,Math.Min(740,Screen.FromControl(this).WorkingArea.Height-48)));
   graph=new Patchbay{Dock=DockStyle.Fill};
+  SetupPicker();
   graph.Link=Connect;graph.Change=Turn;
   graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
   graph.Editor=()=>{DrawRows();graph.Visible=false;};

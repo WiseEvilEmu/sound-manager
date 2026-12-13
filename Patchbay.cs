@@ -134,7 +134,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    }
   }
  }
- Rectangle StopInputs{get{return new Rectangle(Width/2-140,17,280,36);}}
+ Rectangle StopInputs{get{return new Rectangle(Width/2-121,85,242,30);}}
  Rectangle Presets{get{return new Rectangle(Width-170,17,138,36);}}
  Rectangle RefreshButton{get{return new Rectangle(Width-272,17,90,36);}}
  Rectangle VirtualButton{get{return new Rectangle(Width-205,85,173,30);}}
@@ -147,13 +147,13 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   T(g,"/   ROUTING",mono,sub,263,9,130,52);
   int monitored=inputs.Count(n=>n.Monitor!=null);
   if(monitored>0)Chip(g,StopInputs,"Stop input monitoring ("+monitored+")",true);
-  else T(g,"Drag knob up or down   ·   Shift for fine control",small,sub,Width/2-200,9,400,52,true);
+  else T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
+  T(g,"PRESET",mono,sub,Width/2-236,17,62,36);
   Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
   Chip(g,AppsButton,"Apps   "+apps.Count,!showInputs);Chip(g,InputsButton,"Inputs   "+inputs.Count,showInputs);
   T(g,"OUTPUTS",bold,text,Width-402,85,160,30);
   Chip(g,VirtualButton,virtuals?"Hide unused virtual":"Show virtual outputs",virtuals);
-  T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
   foreach(var n in left){
    foreach(string id in n.Routes){
     var dest=right.Find(d=>d.Id==id);
@@ -184,6 +184,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(hover.Output)hint+="   ·   "+string.Join(", ",apps.Concat(inputs).Where(n=>n.Routes.Contains(hover.Id)).Select(n=>n.Name));
    if(hover.Requested!=null&&!hover.Routes.Contains(hover.Requested))hint+="   ·   Waiting for "+outputs.Where(d=>d.Id==hover.Requested).Select(d=>d.Name).FirstOrDefault();
   }
+  if(hover!=null&&Dial(hover).Contains(mouse))hint="Drag up or down to adjust volume. Hold Shift for fine control.";
   T(g,DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
   T(g,"●  Active",small,mint,Width-273,Height-43,95,42);
   T(g,"- -  Pending",small,amber,Width-171,Height-43,120,42);

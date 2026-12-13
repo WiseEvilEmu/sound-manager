@@ -37,9 +37,14 @@ partial class Mixer {
     }
     if(p==m.presets[0]&&Environment.GetEnvironmentVariable("SOUND_PREVIEW")=="1"){
      m.PerformLayout();
+     // Create native child handles when painting the hidden test window.
+     m.Controls.Remove(m.graph);
+     m.graph.CreateControl();
+     if(!m.picker.Visible||!m.quickSave.Visible)throw new Exception("Preset header missing");
      using(var preview=new System.Drawing.Bitmap(m.graph.Width,m.graph.Height)){
       m.graph.DrawToBitmap(preview,m.graph.ClientRectangle);
       preview.Save("routing-preview.png",System.Drawing.Imaging.ImageFormat.Png);
+      m.Controls.Add(m.graph);m.graph.BringToFront();
      }
     }
     m.CaptureLevels();
@@ -50,11 +55,20 @@ partial class Mixer {
    m.draft.Channels[1].Value=25;
    m.remember.Checked=true;
    m.title.Text="Test";
-   m.Save();
+   var fake=m.AppNode("IdleTestApp");
+   m.Connect(fake,m.endpoints[m.presets[0].DeviceId]);
+   m.RememberOutput(m.endpoints[m.presets[0].DeviceId],new Level{Value=19,Muted=true});
+   m.SaveGraph();
+   if(m.dirty||m.choices.Items.Count!=3||m.picker.Text!=m.library.SelectedItem.ToString())throw new Exception("Header save failed");
   }
   using(var m=new Mixer()){
    if(m.presets[2].Master==null||m.presets[0].Master!=null||m.presets.Count!=3||m.presets[2].Name!="Test"||!m.presets[2].Channels.Exists(x=>x.Include))throw new Exception("Roundtrip failed");
    if(m.presets[2].Channels[0].Value!=0.01f||m.Position(m.presets[2].Channels[1].Value)!=50)throw new Exception("Saved gain changed");
+   m.LoadPreset(m.presets[2]);
+   if(m.picker.Text!="Test"||m.draft.Outputs[0].Value!=19||!m.draft.Outputs[0].Muted||m.draft.Channels.Find(x=>x.Name=="IdleTestApp").RouteId!=m.presets[0].DeviceId)throw new Exception("Graph preset roundtrip failed");
+   m.draft.Outputs[0].Value=41;
+   if(m.presets[2].Outputs[0].Value!=19)throw new Exception("Draft leaked into saved settings");
+   Console.WriteLine("Header save, picker, app routes, output levels and isolated drafts OK");
    Console.WriteLine("Fractional and whole-number preset roundtrip OK");
   }
   File.Delete(file);

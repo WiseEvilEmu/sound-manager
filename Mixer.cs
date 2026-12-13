@@ -9,16 +9,21 @@ using System.Xml.Serialization;
 public class Channel:Level {
  public string Name;
  public bool Include;
+ // null leaves Windows alone, empty restores the default, otherwise an endpoint ID.
+ public string RouteId;
 }
+public class DeviceLevel:Level {public string Id;}
 public class Preset {
  public string Name,DeviceId,DeviceName;
  public Level Master;
+ public List<DeviceLevel> Outputs=new List<DeviceLevel>();
  public List<Channel> Channels=new List<Channel>();
  public override string ToString(){return Name;}
  public Preset Copy(){
   var p=(Preset)MemberwiseClone();
   if(Master!=null)p.Master=new Level{Value=Master.Value,Muted=Master.Muted};
-  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
+  p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
+  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
   return p;
  }
 }
@@ -53,6 +58,8 @@ partial class Mixer:Form {
  partial void AddTrace(Panel row,string name);
  partial void SetupActivity();
  partial void SetupGraph();
+ partial void UpdatePicker();
+ partial void RecallGraph(Preset preset);
  void RefreshDevices(){
   RefreshInputs();
   loading=true;
@@ -69,7 +76,7 @@ partial class Mixer:Form {
  void LoadPreset(Preset p){
   loading=true;
   try{
-   draft=p.Copy();library.SelectedItem=p;title.Text=p.Name;SelectDevice();DrawRows();dirty=false;
+   draft=p.Copy();library.SelectedItem=p;title.Text=p.Name;SelectDevice();DrawRows();dirty=false;UpdatePicker();
    status.Text=target.SelectedIndex<0?"Unavailable: "+p.DeviceName+". Choose a connected output.":"Volume and mute are live. Apply switches outputs and recalls checked app levels.";
   }finally{loading=false;}
  }
@@ -218,14 +225,18 @@ partial class Mixer:Form {
  void Sync(){
   if(Audio.Current(1)!=running.DeviceId){Stop();status.Text="Default output changed. Monitoring stopped.";return;}
   var now=new HashSet<string>();
-  Audio.Visit(running.DeviceId,(name,id,v)=>{
-   var c=running.Channels.FirstOrDefault(x=>x.Include&&Same(x.Name,name));
-   if(c==null)return;
-   if(!seen.Contains(id))Audio.Write(v,c);
-   now.Add(id);
-  });
+  foreach(var group in running.Channels.Where(x=>x.Include).GroupBy(x=>string.IsNullOrEmpty(x.RouteId)?running.DeviceId:x.RouteId)){
+   if(group.Key!=running.DeviceId&&!Audio.Outputs().Exists(d=>d.Id==group.Key))continue;
+   Audio.Visit(group.Key,(name,id,v)=>{
+    var c=group.FirstOrDefault(x=>Same(x.Name,name));
+    if(c==null)return;
+    string key=group.Key+"|"+id;
+    if(!seen.Contains(key))Audio.Write(v,c);
+    now.Add(key);
+   });
+  }
   seen=now;live.Text="Active   /   "+running.Name;
-  status.Text=now.Count+" matching sessions on "+running.DeviceName+". Watching for new sessions.";ReportRoutes();
+  status.Text=now.Count+" matching sessions. Default output is "+running.DeviceName+". Watching for new sessions.";ReportRoutes();
  }
  partial void PrepareRoutes(Preset preset);
  partial void ReportRoutes();
@@ -237,7 +248,7 @@ partial class Mixer:Form {
     Audio.Master(p.DeviceId,(int)p.Master.Value,p.Master.Muted);
     ReadMaster();
    }
-   Audio.Switch(p.DeviceId);running=p;PrepareRoutes(p);Sync();if(running!=null)timer.Start();
+   Audio.Switch(p.DeviceId);running=p;PrepareRoutes(p);RecallGraph(p);Sync();if(running!=null)timer.Start();
   }
   catch{Stop();throw;}
  }
