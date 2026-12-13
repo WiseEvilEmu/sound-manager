@@ -100,7 +100,7 @@ partial class Mixer {
   if(dest==null||!dest.Output||dest.Virtual||dest.Unavailable){graph.Notify("Choose a connected physical output.");return;}
   var members=(node.Members??new List<Port>{node})
    .Where(n=>!n.Unavailable&&!Same(n.Name,"System sounds")).ToList();
-  if(members.Count==0){graph.Notify("No available sources. System sounds follow the Windows default.");return;}
+  if(members.Count==0){graph.Notify("System sounds use one Windows output. Turn off Add output and drag normally to move them.");return;}
   bool remove=members.Any(n=>n.Extras.Contains(dest.Id))&&members.All(n=>n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id);
   var opening=members.Where(n=>n.Input&&!n.Extras.Contains(dest.Id)).ToList();
   if(!remove&&opening.Count!=0){

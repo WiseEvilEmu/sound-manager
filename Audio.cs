@@ -91,7 +91,19 @@ partial class Audio {
    throw;
   }
  }
- public static void Visit(string id,Action<string,string,Volume> action,bool activeOnly=false){
+ // Notifications use the console role. Windows can pair it with multimedia.
+ public static void SwitchConsole(string id){
+  string[] old={Current(0),Current(1),Current(2)};
+  if(old[0]==id)return;
+  try{
+   policy.SetDefaultEndpoint(id,0);
+   if(Current(0)!=id||Current(2)!=old[2])throw new Exception("Could not switch notification audio while preserving calls.");
+  }catch{
+   for(int i=0;i<3;i++)try{if(Current(i)!=old[i])policy.SetDefaultEndpoint(old[i],i);}catch(COMException){}
+   throw;
+  }
+ }
+ public static void Visit(string id,Action<string,string,Volume> action,bool activeOnly=false,bool includeSystem=false){
   Device d;devices.Find(id,out d);object manager=null;Sessions sessions=null;
   try{
    Guid g=typeof(Manager).GUID;d.Activate(ref g,23,IntPtr.Zero,out manager);
@@ -100,10 +112,13 @@ partial class Audio {
     object o;sessions.Item(i,out o);
     try{
      var control=(Control)o;int state,pid;string instance;
-     control.State(out state);if(state==2||(activeOnly&&state!=1))continue;
-     control.Instance(out instance);control.Pid(out pid);
+    control.State(out state);if(state==2)continue;
+    bool system=control.SystemSounds()==0;
+    if(activeOnly&&state!=1&&!(includeSystem&&system))continue;
+    control.Instance(out instance);
      string name="System sounds";
-     if(control.SystemSounds()!=0){
+    if(!system){
+     control.Pid(out pid);
       if(pid<=0)continue;
       try{using(var process=Process.GetProcessById(pid))name=process.ProcessName;}
       catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}catch(System.ComponentModel.Win32Exception){continue;}

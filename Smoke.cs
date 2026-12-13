@@ -25,6 +25,23 @@ partial class Mixer {
   }
   file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
   using(var m=new Mixer()){
+   m.UpdateActivity();
+   var system=m.AppNode("System sounds");
+   var console=m.endpoints[Audio.Current(0)];
+   if(!system.Assigned.SequenceEqual(new[]{console.Id})||system.Processes.Count!=0)throw new Exception("System route missing or treated as an app");
+   m.Connect(system,console);
+   var other=m.target.Items.Cast<Output>().First(d=>d.Id!=m.draft.DeviceId);
+   m.ToggleCopy(system,m.endpoints[other.Id]);
+   if(system.Extras.Any()||system.Feeds.Any()||system.Requested!=null||system.Queued)throw new Exception("Unexpected loopback or process assignment");
+   string originalDevice=m.draft.DeviceId;
+   m.draft.Master=new Level{Value=31};
+   m.draft.Outputs.Add(new DeviceLevel{Id=other.Id,Value=14,Muted=true});
+   m.SelectSystemOutput(other);
+   var changed=m.Snapshot();
+   if(changed.DeviceId!=other.Id||changed.Master.Value!=14||!changed.Master.Muted||
+      changed.Outputs.Single(x=>x.Id==originalDevice).Value!=31||changed.Channels.Any(c=>c.Name==system.Name&&c.RouteId!=null))
+    throw new Exception("System endpoint selection changed remembered output levels");
+   Console.WriteLine("System sounds wired to "+console.Name+" at "+system.Volume+"%, muted "+system.Muted+". Preset output isolation OK");
    foreach(var p in m.presets){
     m.LoadPreset(p);
     if(!m.master.Enabled||m.remember.Checked)throw new Exception("Master read failed");

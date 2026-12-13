@@ -140,9 +140,11 @@ partial class Mixer:Form {
    }catch(Exception){failed++;}
   };
   try{
-   VisitPlaying(c.Name,change);
+   bool system=Same(c.Name,"System sounds");
+   if(system)Audio.Visit(Audio.Current(0),(name,id,v)=>{if(Same(name,c.Name))change(v);});
+   else VisitPlaying(c.Name,change);
    var output=target.SelectedItem as Output;
-   if(changed==0&&output!=null)
+   if(!system&&changed==0&&output!=null)
     Audio.Visit(output.Id,(name,id,v)=>{if(Same(name,c.Name))change(v);});
    if(running!=null&&output!=null&&running.DeviceId==output.Id&&Same(running.Name,draft.Name)){
     var saved=running.Channels.Find(x=>Same(x.Name,c.Name));

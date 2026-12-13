@@ -115,9 +115,11 @@ partial class Mixer {
   }
   return n;
  }
+ string consoleId;
  void BeginGraphScan(List<Output> devices){
   string current=null;
   try{current=Audio.Current(1);}catch(COMException){}
+  try{consoleId=Audio.Current(0);}catch(COMException){consoleId=null;}
   foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();}
   foreach(var key in endpoints.Keys.Except(devices.Select(d=>d.Id)).ToList())endpoints.Remove(key);
   foreach(var d in devices){
@@ -131,8 +133,15 @@ partial class Mixer {
   foreach(var c in draft.Channels){
    var n=AppNode(c.Name);n.Volume=Position(c.Value);n.Muted=c.Muted;
   }
+  if(consoleId!=null&&endpoints.ContainsKey(consoleId))AppNode("System sounds").Routes.Add(consoleId);
  }
  void GraphSession(string name,string output,Volume session){
+  if(Same(name,"System sounds")){
+   var sound=AppNode(name);
+   var actual=Audio.Read(session);
+   sound.Volume=Position(actual.Value);sound.Muted=actual.Muted;
+   return;
+  }
   int pid;((Control)session).Pid(out pid);
   if(pid<=0||pid==selfId)return;
   var node=AppNode(name);
@@ -214,8 +223,46 @@ partial class Mixer {
    graph.Invalidate();
   }
  }
+ bool ConnectSystem(Port n,Port dest){
+  string current=Audio.Current(0);
+  if(dest==null||dest.Id==current){
+   n.Detached=false;n.Routes.Clear();n.Routes.Add(current);countdown=0;
+   graph.Notify("System sounds follow the Windows default."+(n.Muted?" Click Muted to unmute.":""));
+   return true;
+  }
+  var device=target.Items.Cast<Output>().FirstOrDefault(d=>d.Id==dest.Id);
+  if(device==null||dest.Virtual||dest.Unavailable)throw new Exception("Refresh and choose an available physical output.");
+  string prompt="Move System sounds to "+dest.Name+"?\n\nThis changes the Windows default. Games and other apps using it may move too. The communications device stays unchanged.\n\nThe destination uses its own notification volume. Save to keep the new default in this preset.";
+  if(MessageBox.Show(this,prompt,"Change Windows default",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
+  Audio.SwitchConsole(device.Id);
+  consoleId=device.Id;
+  n.Detached=false;n.Routes.Clear();n.Routes.Add(consoleId);countdown=0;
+  string media=Audio.Current(1);
+  foreach(var d in endpoints.Values)d.Default=d.Id==media;
+  if(running!=null&&running.DeviceId!=media)Stop();
+  if(media==device.Id){
+   SelectSystemOutput(device);
+   graph.Notify("System sounds and Windows default moved to "+dest.Name+". Save to keep this preset.");
+  }else graph.Notify("System sounds moved to "+dest.Name+". Windows kept media separate. This change is live only.");
+  return true;
+ }
+ void SelectSystemOutput(Output device){
+  if(draft.DeviceId==device.Id)return;
+  // Keep remembered master levels attached to their original hardware.
+  if(draft.Master!=null){
+   draft.Outputs.RemoveAll(x=>x.Id==draft.DeviceId);
+   draft.Outputs.Add(new DeviceLevel{Id=draft.DeviceId,Value=draft.Master.Value,Muted=draft.Master.Muted});
+  }
+  var saved=draft.Outputs.Find(x=>x.Id==device.Id);
+  draft.Outputs.RemoveAll(x=>x.Id==device.Id);
+  draft.Master=saved==null?null:new Level{Value=saved.Value,Muted=saved.Muted};
+  draft.DeviceId=device.Id;draft.DeviceName=device.Name;dirty=true;
+  loading=true;
+  try{SelectDevice();}finally{loading=false;}
+ }
  void Connect(Port n,Port dest){
-  if(n.Group!=null){RouteGroup(n,dest);return;}
+  if(n.Group!=null){Run(()=>RouteGroup(n,dest));return;}
+  if(!n.Input&&Same(n.Name,"System sounds")){Run(()=>ConnectSystem(n,dest));return;}
   if(SetRoute(n,dest)&&!n.Input){n.ClearCopies();RecordRoute(n,dest);}
  }
  bool SetRoute(Port n,Port dest,bool confirmed=false){
@@ -226,7 +273,7 @@ partial class Mixer {
     if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
     n.Disconnect();StartInput(n,dest);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
    }
-   if(Same(n.Name,"System sounds"))throw new Exception("System sounds use the Windows default. Select a preset to change it.");
+   if(Same(n.Name,"System sounds"))return false; // Never treat a shared Windows session as an app PID.
    // Paused apps can have a Windows session even without an active meter.
    var ids=new HashSet<int>(n.Processes);
    if(ids.Count==0){

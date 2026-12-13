@@ -4,6 +4,8 @@ Run SoundManager.exe on Windows. Wave Link is not required.
 
 ## Multiple outputs
 
+**System sounds** shows the Windows notification output even between alerts. Drag normally to another output and confirm the Windows default change. This can move games and media apps using the default. The drag leaves the communications role alone. Each destination has its own notification volume and mute. If Windows links notifications and media, **Save** keeps the new playback device in the preset. Applying a preset still switches all playback roles. System sounds supports one destination and cannot be mirrored with Shift-drag.
+
 Each recording input has a **Gain** control from −24 to +24 dB. Drag it up or down, scroll in 1 dB steps, or right-click it to reset to 0 dB. Click **Save** to keep each input's gain in the preset. Gain affects the routing meter and all monitored outputs before the listening volume knob. It leaves Windows recording levels, other apps and the detailed waveform unchanged. Start at 0 dB and reduce gain if peaks stay in the red.
 
 Hover over a wire and click **−** to remove just that destination. On a collapsed group this affects every member connected to that output. Removing a primary app output promotes another connected output. Some apps need playback restarted before they move. Removing the last live app wire mutes the app and hides the wire until you unmute, reconnect or reload a preset. Windows retains the playback assignment. Saving the preset saves the mute setting. Removing the last input wire stops monitoring.

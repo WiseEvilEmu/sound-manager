@@ -77,7 +77,7 @@ partial class Mixer {
   graph.Notify(node.Name+"   /   "+node.Members.Count(Adjustable)+" linked levels. Inactive microphone monitors stay off.");
  }
  void RouteGroup(Port node,Port dest){
-  var members=node.Members.Where(x=>!x.Unavailable&&!Same(x.Name,"System sounds")).ToList();
+  var members=node.Members.Where(x=>!x.Unavailable).ToList();
   var mics=members.Where(x=>x.Input).ToList();
   if(dest!=null&&mics.Count>0){
    string msg="Open and monitor these inputs on "+dest.Name+"?\n\n"+string.Join("\n",mics.Select(x=>x.Name))+
@@ -86,14 +86,20 @@ partial class Mixer {
    if(answer==DialogResult.Cancel)return;
    if(answer==DialogResult.No)members.RemoveAll(x=>x.Input);
   }
+  var system=members.Find(x=>!x.Input&&Same(x.Name,"System sounds"));
+  if(system!=null){
+   if(!ConnectSystem(system,dest))return;
+   members.Remove(system);
+  }
   var failed=new List<string>();
   foreach(var p in members){
    if(!SetRoute(p,dest,true)){failed.Add(p.Name);continue;}
    if(!p.Input){p.ClearCopies();RecordRoute(p,dest);}
   }
   Summarize(node);
-  int skipped=node.Members.Count-members.Count;
-  graph.Notify(node.Name+"   /   "+(members.Count-failed.Count)+(dest==null?" reset":" assigned to "+dest.Name)+
+  int count=members.Count+(system==null?0:1);
+  int skipped=node.Members.Count-count;
+  graph.Notify(node.Name+"   /   "+(count-failed.Count)+(dest==null?" reset":" assigned to "+dest.Name)+
    (skipped>0?"   ·   "+skipped+" skipped":"")+(failed.Count>0?"   ·   Failed: "+string.Join(", ",failed):""));
  }
  void EditGroup(SourceGroup existing){

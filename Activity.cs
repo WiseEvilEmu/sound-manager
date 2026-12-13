@@ -226,7 +226,11 @@ partial class Mixer {
    var apps=new HashSet<string>();
    try{
     Audio.Visit(key,(name,id,v)=>{
-     apps.Add(name);
+     if(Same(name,"System sounds")){
+      if(key!=consoleId)return;
+      int state;((Control)v).State(out state);
+      if(state==1)apps.Add(name);
+     }else apps.Add(name);
      GraphSession(name,key,v);
      Action<Level> show;
      if(rowLevels.TryGetValue(name,out show)&&levels.Add(name))show(Audio.Read(v));
@@ -238,7 +242,7 @@ partial class Mixer {
       var meter=(PeakMeter)Marshal.GetUniqueObjectForIUnknown(ptr);
       meters.Add(meter,name);
      }finally{Marshal.Release(ptr);}
-    },true);
+    },true,key==consoleId);
    }catch(Exception){failures++;}
    if(apps.Count>0&&labels.ContainsKey(key)){
     active.Add(key);

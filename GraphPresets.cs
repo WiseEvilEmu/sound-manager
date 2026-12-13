@@ -122,7 +122,7 @@ partial class Mixer {
    else missing.Add("output level");
   }
   foreach(var n in applications.Values){n.ClearCopies();n.Queued=false;n.Requested=null;n.Detached=false;}
-  foreach(var c in preset.Channels.Where(x=>x.ExtraOutputs.Count>0)){
+  foreach(var c in preset.Channels.Where(x=>x.ExtraOutputs.Count>0&&!Same(x.Name,"System sounds"))){
    var node=AppNode(c.Name);
    foreach(string id in c.ExtraOutputs){
     if(devices.Any(d=>d.Id==id))node.Extras.Add(id);
@@ -135,6 +135,7 @@ partial class Mixer {
   foreach(var c in preset.Channels.Where(x=>x.RouteId!=null))assignments[c.Name]=c.RouteId;
   managedRoutes.Clear();
   foreach(var entry in assignments){
+   if(Same(entry.Key,"System sounds"))continue;
    var node=AppNode(entry.Key);
    Port destination=null;
    if(entry.Value!=""){
