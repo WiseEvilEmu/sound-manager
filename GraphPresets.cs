@@ -113,7 +113,6 @@ partial class Mixer {
   Save(name);graph.Notify("Saved "+draft.Name+".");
  }
  void ChoosePreset(Preset chosen){
-
   if(!ReferenceEquals(chosen,selectedPreset)){
    if(dirty){
     var result=MessageBox.Show(this,"Save changes to "+draft.Name+" before switching?","Unsaved preset",
@@ -136,11 +135,7 @@ partial class Mixer {
   graph.Notify(routeError??("Applied "+draft.Name+"."));
  }
  void RecordRoute(Port node,Port sink){
-  var c=draft.Channels.Find(x=>Same(x.Name,node.Name));
-  if(c==null){
-   Add(node.Name,Gain(node.Volume),node.Muted,false);
-   c=draft.Channels.Find(x=>Same(x.Name,node.Name));
-  }
+  var c=GetOrAddChannel(draft,node.Name,Gain(node.Volume),node.Muted);
   c.RouteId=sink==null?"":sink.Id;
   c.Detached=false;
   node.ObservedDefault=false;
@@ -163,11 +158,7 @@ partial class Mixer {
     if(!endpoints.TryGetValue(n.Routes.Single(),out dest)||dest.Stream||dest.Virtual)continue;
     if(!dest.Default)route=dest.Id;
    }else if(n.Routes.Count!=0||!n.ObservedDefault)continue;
-   var c=preset.Channels.Find(x=>Same(x.Name,n.Name));
-   if(c==null){
-    c=new Channel{Name=n.Name,Value=Gain(n.Volume),Muted=n.Muted};
-    preset.Channels.Add(c);
-   }
+   var c=GetOrAddChannel(preset,n.Name,Gain(n.Volume),n.Muted);
    if(c.RouteId==null)c.RouteId=route;
   }
  }
@@ -216,11 +207,9 @@ partial class Mixer {
   ScanSessions();
   foreach(var c in preset.Channels){
    var node=AppNode(c.Name);
-   if(c.RouteId!=null&&!Same(c.Name,"System sounds"))node.IdleTarget=c.RouteId==""?preset.DeviceId:c.RouteId;
    node.Detached=c.Detached&&node.Muted;
-  }
-  foreach(var c in preset.Channels.Where(x=>x.ExtraOutputs.Count>0&&!Same(x.Name,"System sounds"))){
-   var node=AppNode(c.Name);
+   if(Same(c.Name,"System sounds"))continue;
+   if(c.RouteId!=null)node.IdleTarget=c.RouteId==""?preset.DeviceId:c.RouteId;
    foreach(string id in c.ExtraOutputs){
     node.Extras.Add(id);
     if(!endpoints.ContainsKey(id))missing.Add(c.Name+" (extra output)");

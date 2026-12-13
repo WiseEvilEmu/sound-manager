@@ -11,12 +11,12 @@ sealed partial class Patchbay {
   Groups.Add(group);
   Arrange(new[]{a},new[]{b},new Port[0]);
   if(left.Count!=1||left[0]!=group)throw new Exception("Consolidation failed");
-  group.Group.Expanded=true;Reflow();
+  group.Group.Expanded=true;LayoutNodes();
   if(left.Count!=3||left[1]!=a||left[2]!=b)throw new Exception("Expansion failed");
   a.Hidden=true;Arrange(new[]{a},new[]{b},new Port[0]);
   if(!left.SequenceEqual(new[]{group,b})||group.Members.Count!=2||!a.Routes.Contains("speakers"))throw new Exception("Hidden group member leaked or lost routing");
   a.Hidden=false;Arrange(new[]{a},new[]{b},new Port[0]);
-  Groups.Clear();Reflow();
+  Groups.Clear();LayoutNodes();
   if(!left.SequenceEqual(new[]{a,b})||a.Child||b.Child)throw new Exception("Combined sources missing");
   var many=Enumerable.Range(1,10).Select(i=>new Port{Name="App "+i}).ToList();
   many[0].Routes.Add("speakers");
@@ -24,10 +24,10 @@ sealed partial class Patchbay {
   if(left.Count!=11||left[1]!=b||left.Last().Box.Bottom>=Height-44||!Compact(b))throw new Exception("Compact layout failed");
   Height=660;
   if(left.Count>=11)throw new Exception("Overflow not detected");
-  scrollA=100;Reflow();
+  scrollA=100;LayoutNodes();
   if(left.Last()!=visibleSources.Last()||left.Last().Box.Bottom>=Height-44)throw new Exception("Last source unreachable");
   foreach(var n in left)if(!n.Box.Contains(Dial(n))||!n.Box.Contains(Mute(n)))throw new Exception("Controls clipped");
-  scrollA=0;Reflow();
+  scrollA=0;LayoutNodes();
   ChangeGain=(n,v)=>n.SetGain(v);
   var box=GainBox(b);
   if(!b.Box.Contains(box)||box.IntersectsWith(Mute(b)))throw new Exception("Gain layout");

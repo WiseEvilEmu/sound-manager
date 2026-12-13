@@ -53,7 +53,7 @@ sealed class WaveReader:IDisposable {
   }catch{Dispose();throw;}
  }
  public float Read(){
-  float low=0,high=0;
+  float peak=0;
   int frames,flags;IntPtr ptr;
   for(int i=0;i<32;i++){
    packets.Next(out frames);if(frames==0)break;
@@ -68,12 +68,11 @@ sealed class WaveReader:IDisposable {
       bytes==2?BitConverter.ToInt16(data,j)/32768f:
       bytes==4?BitConverter.ToInt32(data,j)/2147483648f:
       ((data[j]<<8)|(data[j+1]<<16)|(data[j+2]<<24))/2147483648f;
-     if(sample<low)low=sample;
-     if(sample>high)high=sample;
+     if(Math.Abs(sample)>peak)peak=Math.Abs(sample);
     }
    }finally{packets.Release(frames);}
   }
-  return Math.Max(-low,high);
+  return peak;
  }
  public void Dispose(){
   if(started)try{client.Stop();}catch(COMException){}
@@ -140,7 +139,7 @@ partial class Mixer {
  }
  void UpdateActivity(){
   ReadLiveMeters();
-  if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitor!=null))return;
+  if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitoring))return;
   if(--countdown<=0){
    countdown=applications.Values.Any(n=>n.Queued)?10:40;
    try{ScanSessions();}catch(Exception ex){graph.Notify("Audio scan failed. "+ex.Message);}

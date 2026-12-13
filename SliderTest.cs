@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 sealed partial class Patchbay {
+ public string Message{get{return notice;}}
  internal void ExerciseDrag(Port app,Port destination){
   inputs=new System.Collections.Generic.List<Port>();
   apps=new System.Collections.Generic.List<Port>{app};
@@ -33,7 +34,7 @@ partial class Mixer {
     string name=Process.GetCurrentProcess().ProcessName;
     if(name!="SliderTest")throw new Exception("Use SliderTest.exe");
     m.SelectPresetOutput(m.outputs.First(d=>d.Id!=id));
-    m.Add(name,70,false,false);m.UpdateActivity();
+    GetOrAddChannel(m.draft,name,70,false);m.UpdateActivity();
     var app=m.applications[name];
     var meter=m.meters.Single(p=>p.Value==name).Key;
     var v=(Volume)meter;

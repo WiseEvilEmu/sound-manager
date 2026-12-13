@@ -5,7 +5,7 @@ using System.Threading;
 using System.Diagnostics;
 using System.Windows.Forms;
 sealed partial class Patchbay {
- public void TestMinus(Port app,Port primary,Port sink,bool click){
+ public void TestMinus(Port app,Port primary,Port sink){
   inputs=new System.Collections.Generic.List<Port>();
   apps=new System.Collections.Generic.List<Port>{app};
   outputs=new System.Collections.Generic.List<Port>{primary,sink};
@@ -17,7 +17,7 @@ sealed partial class Patchbay {
   if(wireFrom!=app||wireTo!=sink)throw new Exception("Wrong wire selected");
   LayoutNodes();
   if(!OverMinus(mouse))throw new Exception("Lost hover on refresh");
-  if(click)OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,x,y,0));
+  OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,x,y,0));
  }
  public void TestDrop(Port app,Port sink){
   inputs=new System.Collections.Generic.List<Port>();
@@ -44,7 +44,7 @@ partial class Mixer {
    var other=new Port{Input=true,Name="Other input"};
    mic.Extras.UnionWith(new[]{original,sink.Id});other.Extras.Add(original);
    var group=new Port{Name="Mock group",Group=new SourceGroup(),Members=new System.Collections.Generic.List<Port>{mic,other}};
-   m.graph.TestMinus(group,m.endpoints[original],sink,true);
+   m.graph.TestMinus(group,m.endpoints[original],sink);
    if(!mic.Extras.SetEquals(new[]{original})||!other.Extras.SetEquals(new[]{original}))throw new Exception("Group removal failed");
    if(!app.Routes.Contains(original))throw new Exception("Missing primary");
    m.graph.TestDrop(app,sink);
@@ -61,7 +61,7 @@ partial class Mixer {
    if(app.Feeds.Count!=1||!app.Routes.Contains(original)||app.Processes.Contains(m.selfId))throw new Exception("Scan duplicated a feed");
    var saved=m.Snapshot();
    if(!saved.Channels.First(c=>c.Name==app.Name).ExtraOutputs.Contains(sink.Id))throw new Exception("Missing saved mirror");
-   m.graph.TestMinus(app,m.endpoints[original],sink,true);
+   m.graph.TestMinus(app,m.endpoints[original],sink);
    if(app.Feeds.Count!=0||app.Extras.Count!=0||!app.Routes.Contains(original))throw new Exception("Selective removal failed");
    if(!saved.Channels.First(c=>c.Name==app.Name).ExtraOutputs.Contains(sink.Id))throw new Exception("Snapshot modified");
    m.RecallGraph(saved);
@@ -70,15 +70,6 @@ partial class Mixer {
    for(int i=0;i<50&&restored.Frames<1000&&restored.Error==null;i++)Thread.Sleep(20);
    if(!app.Connected.Contains(original)||!app.Connected.Contains(sink.Id))throw new Exception("Recall failed");
    Console.WriteLine("Primary retained, extra removed, saved draft isolated and dual route restored");
-   if(Environment.GetEnvironmentVariable("SOUND_PREVIEW")=="1"){
-    m.Controls.Remove(m.graph);m.graph.CreateControl();
-    m.graph.TestMinus(app,m.endpoints[original],sink,false);
-    using(var preview=new System.Drawing.Bitmap(m.graph.Width,m.graph.Height)){
-     m.graph.DrawToBitmap(preview,m.graph.ClientRectangle);
-     preview.Save("multi-output-preview.png",System.Drawing.Imaging.ImageFormat.Png);
-    }
-    m.Controls.Add(m.graph);
-   }
    saved.Channels.RemoveAll(c=>!Same(c.Name,app.Name));
    saved.InputRoutes.Clear();
    m.WritePresets(new System.Collections.Generic.List<Preset>{saved});

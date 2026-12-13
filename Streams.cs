@@ -11,18 +11,18 @@ interface RenderPackets {
 // The input is opened only after a deliberate connection. No audio is stored.
 sealed class InputMonitor:IDisposable {
 
- readonly string input,output;
- public readonly int Pid;
- public string Destination{get{return output;}}
+ readonly string input;
+ readonly int pid;
+ public readonly string Destination;
  public volatile int Frames;
  readonly Thread thread;
  volatile bool stop;
  public volatile string Error;
  public volatile bool Ready;
  public volatile float Gain;
- public volatile float Left,Right;
- public InputMonitor(string source,string sink,int pid=0,float gain=0.03f){
-  Pid=pid;input=source;output=sink;Gain=gain;
+ public volatile float Peak;
+ public InputMonitor(string source,string sink,int pid,float gain){
+  this.pid=pid;input=source;Destination=sink;Gain=gain;
   thread=new Thread(Run){IsBackground=true,Name="Audio stream"};
   thread.SetApartmentState(ApartmentState.MTA);thread.Start();
  }
@@ -45,11 +45,11 @@ sealed class InputMonitor:IDisposable {
  void Run(){
   Client capture=null,render=null;Packets packets=null;RenderPackets writer=null;
   try{
-   capture=Pid==0?Audio.Open<Client>(input):new ProcessLoopback().Open(Pid);
+   capture=pid==0?Audio.Open<Client>(input):new ProcessLoopback().Open(pid);
    if(stop)return;
-   Init(capture,Pid!=0);packets=Service<Packets>(capture);
+   Init(capture,pid!=0);packets=Service<Packets>(capture);
    int capacity;
-   render=Audio.Open<Client>(output);Init(render);
+   render=Audio.Open<Client>(Destination);Init(render);
    render.Size(out capacity);writer=Service<RenderPackets>(render);render.Start();
    capture.Start();Ready=true;
    var samples=new short[8192];
@@ -63,11 +63,11 @@ sealed class InputMonitor:IDisposable {
       if((flags&2)!=0)Array.Clear(samples,0,n*2);
       else Marshal.Copy(ptr,samples,0,n*2);
      }finally{packets.Release(n);}
-     float l=0,r=0;
-     for(int i=0;i<2*n;i+=2){
-      l=Math.Max(l,Math.Abs(samples[i]/32768f));r=Math.Max(r,Math.Abs(samples[i+1]/32768f));
+     if(pid==0){
+      float peak=0;
+      for(int i=0;i<2*n;i++)peak=Math.Max(peak,Math.Abs(samples[i]/32768f));
+      Peak=peak;
      }
-     Left=l;Right=r;
      if(n>0&&!stop){
       int used;render.Padding(out used);
       if(capacity-used>=n){

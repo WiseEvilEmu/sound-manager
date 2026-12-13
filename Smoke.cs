@@ -99,8 +99,6 @@ partial class Mixer {
     if(p==m.presets[0]){
      for(int i=0;i<85;i++){m.UpdateActivity();System.Threading.Thread.Sleep(40);}
      Console.WriteLine("Live graph meters: "+m.meters.Count+" sessions, "+m.inputMeters.Count+" inputs");
-    }
-    if(p==m.presets[0]&&Environment.GetEnvironmentVariable("SOUND_PREVIEW")=="1"){
      var sample=new SourceGroup{Name="Entertainment"};
      foreach(string appName in new[]{"Spotify","opera","chrome"})sample.Members.Add(new GroupMember{Id=appName,Name=appName});
      m.draft.Groups.Add(sample);m.ArrangeGroups();
@@ -113,7 +111,6 @@ partial class Mixer {
       throw new Exception("Windows mixer button overlaps header controls");
      using(var preview=new System.Drawing.Bitmap(m.graph.Width,m.graph.Height)){
       m.graph.DrawToBitmap(preview,m.graph.ClientRectangle);
-      preview.Save("routing-preview.png",System.Drawing.Imaging.ImageFormat.Png);
       m.Controls.Add(m.graph);m.graph.BringToFront();
      }
     }
@@ -141,11 +138,11 @@ partial class Mixer {
    if(Math.Abs(input.Signal.Level-Signal.Scale(0.199526f))>0.001||
       Math.Abs(m.MonitorGain(input)/original-1.99526)>0.001)throw new Exception("Gain mismatch");
    input.Muted=true;
-   if(m.MonitorGain(input)!=0||input.Monitor!=null||input.LiveMeter!=null)throw new Exception("Unexpected audio");
+   if(m.MonitorGain(input)!=0||input.Monitoring||input.LiveMeter!=null)throw new Exception("Unexpected audio");
    input.Extras.UnionWith(new[]{"test-headphones","test-stream"});
    m.RememberInput(input,true);
    m.Save("Test");
-   if(m.dirty||m.choices.Items.OfType<ToolStripMenuItem>().Count(x=>x.Checked)!=1||m.picker.Text!=m.selectedPreset.ToString())throw new Exception("Header save failed");
+   if(m.dirty||m.choices.Items.OfType<ToolStripMenuItem>().Count(x=>x.Checked)!=1||m.picker.Text!=m.selectedPreset.Name)throw new Exception("Header save failed");
   }
   using(var m=new Mixer()){
    if(m.presets[2].Master==null||m.presets[0].Master!=null||m.presets.Count!=3||m.presets[2].Name!="Test"||!m.presets[2].Channels.Exists(x=>x.Include))throw new Exception("Roundtrip failed");

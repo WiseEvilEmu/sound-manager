@@ -144,11 +144,7 @@ partial class Mixer {
   else if(draft.InputRoutes.Count>0)graph.Notify("Restored microphone connections for "+draft.Name+".");
  }
  void StoreCopies(Port n){
-  var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
-  if(c==null){
-   Add(n.Name,Gain(n.Volume),n.Muted,false);
-   c=draft.Channels.Find(x=>Same(x.Name,n.Name));
-  }
+  var c=GetOrAddChannel(draft,n.Name,Gain(n.Volume),n.Muted);
   // An idle app still needs a primary when a copy is added.
   if(n.Extras.Count>0&&c.RouteId==null&&n.Routes.Count==0)c.RouteId="";
   if(n.Extras.Count>0&&c.RouteId==null&&n.Routes.Count==1){
@@ -250,7 +246,7 @@ partial class Mixer {
      n.StopCopy(feed.Destination);
      graph.Notify(n.Name+"   /   Output stopped. "+error);continue;
     }
-    if(n.Input)peak=Math.Max(peak,Math.Max(feed.Left,feed.Right));
+    if(n.Input)peak=Math.Max(peak,feed.Peak);
     else feed.Gain=n.Muted?0:1;
    }
    if(n.Input)n.InputPeak(peak);

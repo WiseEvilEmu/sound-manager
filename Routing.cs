@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
-using System.Windows.Forms;
 using System.Linq;
 
 // Windows.Media.Internal.AudioPolicyConfig, Windows 11 (IInspectable).
