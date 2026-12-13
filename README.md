@@ -26,6 +26,23 @@ For a second mix, choose **Preset output** in the top dropdown, pick a different
 
 ## Route audio
 
+### Defaults
+
+The **Defaults** card stays at the top of Sources as you scroll. Click its name to see the apps sharing its settings. Its meter shows the strongest peak among them.
+
+![Expanded Defaults card with Browser and Music sharing 24% volume on desktop speakers. Discord has its own headphone route and the microphone stays disconnected.](docs/images/defaults.png)
+
+- Drag **Defaults** to an output to route those apps together, including apps that start playing later. Shift-drag for another output. Right-click the card to return to the Windows default.
+- **Auto** leaves existing app volumes alone until you adjust the knob. The knob sets a shared volume, and **Mute** controls mute independently. Use **Save** to remember these settings for this preset.
+- For an exception, expand **Defaults** and adjust the individual app, or use **Manage apps → Add** to give it separate controls across presets. Apps with saved custom levels, device assignments, extra wires, or group membership stay separate. Hiding an app only changes visibility.
+- Click **×** beside an app’s **Mute** button to return it to **Defaults**. This unpins it across presets. Click **Save** to keep the routing and level reset in this preset. Removing a group member also asks you to confirm the shared layout change.
+- **System sounds** shares the Defaults knob, mute, and peak meter. Expand Defaults to adjust it separately. Click **×** beside its Mute button to return it to Defaults.
+- Microphones stay separate until you connect them. A Stream wire on **Defaults** can send audio from future apps too, so give private apps their own controls first.
+
+Sound Manager listens for new Windows playback sessions even while minimized. It applies the app’s own setting or the shared Defaults level as soon as Windows reports the session. A very short sound can start before that notification arrives.
+
+### Wiring shortcuts
+
 | To | Gesture |
 | --- | --- |
 | Move a source to one device | Drag to a physical output with **Add output** turned off. This replaces the source’s other wires. |
@@ -39,9 +56,11 @@ For a second mix, choose **Preset output** in the top dropdown, pick a different
 
 Clicking **−** here stops the game audio going to Stream. You’ll still hear it in the headphones.
 
-If you remove an app’s primary connection, Sound Manager promotes another connected playback device when possible. Removing the last live playback wire mutes the app. Windows retains the assignment so you can unmute it. A Stream copy needs a playback device.
+If you remove an app’s primary connection, Sound Manager promotes another connected playback device when possible. A Stream copy needs a playback device.
 
-**System sounds** follows the Windows notification device. Dragging it asks for confirmation because changing that default can also move games and media. This action leaves the communications device alone. System sounds has one destination and cannot be mirrored.
+**Removing an app’s last wire disconnects it, even while idle.** Sound Manager mutes its Windows sessions and keeps the card separate from Defaults. Click **Save** to keep it disconnected in this preset after a restart. Drag it to a playback device to reconnect, or click **×** to return it to Defaults. Windows may still list a device for a disconnected app.
+
+**System sounds** uses the Windows notification device. When moving Defaults to a different playback device, choose **Yes** to move notifications too, **No** to move only apps, or **Cancel** to leave everything in place. Changing the Windows notification device may move games and media. The communications device stays unchanged. System sounds has one destination and is excluded from extra outputs and Stream.
 
 ## Save and switch presets
 

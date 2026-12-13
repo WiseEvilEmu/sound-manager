@@ -18,7 +18,15 @@ interface Device {
  void State(out int state);
 }
 [ComImport,Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface Manager {void A();void B();void Sessions(out Sessions s);}
+interface Manager {
+ void A();void B();void Sessions(out Sessions s);
+ void Register(SessionCreated listener);
+ void Unregister(SessionCreated listener);
+}
+[ComVisible(true),Guid("641DD20B-4D41-49CC-ABA3-174B9477BB08"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface SessionCreated {
+ [PreserveSig]int OnSessionCreated([MarshalAs(UnmanagedType.IUnknown)]object session);
+}
 [ComImport,Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Sessions {void Count(out int n);void Item(int i,[MarshalAs(UnmanagedType.IUnknown)]out object o);}
 [ComImport,Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -42,6 +42,41 @@ partial class Mixer {
   foreach(var n in applications.Values)n.Hidden=hide.Contains(n.Name);
   ArrangeGroups();
  }
+ void RemoveApp(Port app){
+  if(app.Input||app.Output||app.Group!=null||Inherits(app))return;
+  bool system=Same(app.Name,"System sounds");
+  var group=draft.Groups.Find(g=>g.Members.Any(m=>Matches(m,app)));
+  if(group!=null){
+   string consequence=group.Members.Count==2?" This will ungroup the remaining source.":"";
+   if(MessageBox.Show(this,"Remove "+app.Name+" from "+group.Name+" across all presets?"+consequence+
+     "\n\nOnly this preset’s app settings will be reset to Defaults.","Return to Defaults",
+     MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+   var layout=draft.Groups.Select(g=>g.Copy()).ToList();
+   var updated=layout[draft.Groups.IndexOf(group)];
+   updated.Members.RemoveAll(m=>Matches(m,app));
+   if(updated.Members.Count<2)layout.Remove(updated);
+   SaveLayout(layout);
+  }
+  if(pinnedApps.Contains(app.Name))SaveApps(pinnedApps.Where(name=>!Same(name,app.Name)),hiddenApps);
+  // Keep an explicit Windows reset for apps that have no session until a later launch.
+  draft.Channels.RemoveAll(c=>Same(c.Name,app.Name));
+  GetOrAddChannel(draft,app.Name,Gain(app.Volume),app.Muted).RouteId=system?null:"";
+  if(running!=null&&Same(running.Name,draft.Name))running.Channels.RemoveAll(c=>Same(c.Name,app.Name));
+  manualLevels.Remove(app.Name);managedRoutes.Remove(app.Name);
+  if(app.Detached)ReleaseDisconnect(app);
+  routedDefaults.ExceptWith(app.Processes);
+  app.ClearCopies();app.Requested=null;app.Queued=false;app.Detached=false;
+  defaultsEnabled=true;dirty=true;
+  defaultLevels.Clear();PublishLevels();
+  if(!system&&string.IsNullOrEmpty(draft.Defaults.RouteId)){
+   if(!SetRoute(app,null))return;
+   app.Queued=app.Requested==null;
+  }
+  app.Inherited=HasDefaults;
+  ScanSessions();
+  UpdatePicker();
+  graph.Notify(app.Name+" now follows Defaults. Save to keep this change.");
+ }
  IEnumerable<string> RunningApps(){
   var names=new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
   foreach(var p in Process.GetProcesses()){
@@ -73,7 +108,7 @@ partial class Mixer {
     Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(34,44,57),ForeColor=Color.White,
     AccessibleName="Visible apps",HorizontalScrollbar=true},22,157,436,227,dialog);
    foreach(string name in names)list.Items.Add(name,!hiddenApps.Contains(name));
-   Caption("Visibility applies to all presets. Hidden apps keep playing and still respond to their group controls.",22,390,436,48,9,false,dialog);
+   Caption("Add keeps an app separate from Defaults across presets. Unchecking only hides it. Hidden apps still respond to their group.",22,390,436,48,9,false,dialog);
    var cancel=Place(new Button{Text="Cancel",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel},236,452,98,36,dialog);
    var done=Place(new Button{Text="Done",FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(82,232,187),ForeColor=ink},345,452,113,36,dialog);
    dialog.CancelButton=cancel;
@@ -86,7 +121,7 @@ partial class Mixer {
     if(index<0){names.Add(name);index=list.Items.Add(name,true);}
     else list.SetItemChecked(index,true);
     focus=names[index];keep.Add(focus);list.SelectedIndex=index;
-    message.Text=focus+" will stay listed when idle. Click Done to save.";
+    message.Text=focus+" will have its own controls. Click Done to save.";
     message.ForeColor=Color.FromArgb(82,232,187);entry.Text="";
    };
    show.Click+=(s,e)=>{for(int i=0;i<names.Count;i++)list.SetItemChecked(i,true);};

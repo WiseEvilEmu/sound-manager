@@ -40,6 +40,38 @@ partial class Mixer {
     var v=(Volume)meter;
     var before=Audio.Read(v);
     try{
+     // Isolate the real Windows session under test from every other process.
+     using(var isolated=new Mixer()){
+      var test=isolated.AppNode(name);
+      isolated.defaultsEnabled=true;
+      isolated.meters.Add(meter,name);
+      try{
+       isolated.TurnDefaults(30,false);
+       if(Math.Abs(Audio.Read(v).Value-9)>0.001)throw new Exception("Live default volume");
+       isolated.TurnDefaults(30,true);
+       if(!Audio.Read(v).Muted)throw new Exception("Live default mute");
+       // Model notification audio using only this silent test process's session.
+       Audio.Write(v,before);
+       isolated.GraphSession("System sounds",id,"notification",v);
+       var system=isolated.AppNode("System sounds");
+       if(system.Volume!=30||!system.Muted||system.Processes.Count!=0)throw new Exception("Notification level inheritance");
+       isolated.FinishDefaults();isolated.ArrangeGroups();
+       isolated.SeparateApp(system);
+       if(isolated.Inherits(system)||isolated.draft.Channels.Single(c=>c.Name==system.Name).RouteId!=null)
+        throw new Exception("Notification override created a process route");
+       Console.WriteLine("System sounds inherited volume and mute on a silent substitute session");
+       Audio.Write(v,before);
+       isolated.DefaultLevel(test,"new-session",v);
+       if(!Audio.Read(v).Muted||Math.Abs(Audio.Read(v).Value-9)>0.001)throw new Exception("Late default session");
+       isolated.FinishDefaults();
+       isolated.ArrangeGroups();
+       isolated.SeparateApp(test);
+       isolated.TurnDefaults(60,false);
+       if(isolated.Inherits(test)||Math.Abs(Audio.Read(v).Value-9)>0.001)throw new Exception("Individual override");
+      }finally{isolated.meters.Remove(meter);}
+     }
+     Audio.Write(v,before);
+     Console.WriteLine("Defaults live volume, mute, late session and individual overrides OK");
      foreach(int position in new[]{0,1,2,3,5,10,50,100,1}){
       m.Turn(app,position,false);
       var read=Audio.Read(v);
@@ -56,19 +88,38 @@ partial class Mixer {
      m.RemoveWire(app,m.endpoints[id]);
      if(!Audio.Read(v).Muted||app.Connected.Any())throw new Exception("Last output disconnect failed");
      m.Turn(app,25,true);
-     if(Audio.Read(v).Muted||!app.Connected.Contains(id))throw new Exception("Wire restore failed");
+     if(!Audio.Read(v).Muted||app.Assigned.Any())throw new Exception("Mute button reconnected an unwired app");
+     Audio.Adjust(v,new Level{Muted=false},true);
+     m.GraphSession(name,id,"reopened",v);
+     if(!Audio.Read(v).Muted||app.Assigned.Any())throw new Exception("Playing session bypassed disconnect");
+     m.Connect(app,m.endpoints[id]);
+     if(Audio.Read(v).Muted||!app.Assigned.Contains(id))throw new Exception("Explicit reconnect failed");
+     Console.WriteLine("Last-wire mute, external unmute protection and explicit reconnect OK");
     }finally{Audio.Write(v,before);}
     int pid=Process.GetCurrentProcess().Id;
     var dest=m.endpoints.Values.First(x=>!x.Stream&&!x.Virtual&&x.Id!=id);
     var node=m.applications[name];
     using(var policy=new AppPolicy()){
-     if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))throw new Exception("Test process already pinned");
+     // A running copy of Sound Manager can pin this disposable test executable.
+     if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))policy.Route(new[]{pid},null);
      try{
+      using(var isolated=new Mixer()){
+       isolated.defaultsEnabled=true;
+       isolated.endpoints.Add(dest.Id,dest);
+       isolated.draft.Defaults.RouteId=dest.Id;
+       isolated.FinishDefaults();
+       var late=isolated.AppNode(name);late.Processes.Add(pid);
+       isolated.FinishDefaults();
+       if(!policy.Read(pid,1).Contains(dest.Id))throw new Exception("Late default route failed");
+       policy.Route(new[]{pid},null);
+       Console.WriteLine("Silent app inherited Defaults playback assignment");
+      }
       node.Extras.Add(dest.Id);
       m.RemoveWire(node,m.endpoints[id]);
       if(node.Extras.Any()||!policy.Read(pid,1).Contains(dest.Id))throw new Exception("Promotion failed");
       m.RemoveWire(node,dest);
-      if(!policy.Read(pid,1).Contains(id))throw new Exception("Pending removal failed");
+      if(node.Assigned.Any()||!node.Detached||!Audio.Read(v).Muted)
+       throw new Exception("Removing pending wire revived the previous output");
       m.graph.ExerciseDrag(node,dest);
       if(!node.Assigned.SequenceEqual(new[]{dest.Id})||m.countdown!=0)throw new Exception("Route did not update on drop");
       node.CheckAfter=DateTime.UtcNow.AddSeconds(-1);

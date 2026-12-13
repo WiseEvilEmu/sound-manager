@@ -108,6 +108,10 @@ partial class Mixer {
   lastScan=DateTime.UtcNow;
   ClearMeters();
   var devices=Audio.Outputs();
+  if(watcher!=null){
+   PublishLevels();
+   watcher.Listen(devices.Select(d=>d.Id));
+  }
   var levels=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   BeginGraphScan(devices.Where(d=>!Routing.Virtual(d)).ToList());
   foreach(var d in devices){
@@ -118,7 +122,21 @@ partial class Mixer {
    try{
     Audio.Visit(key,(name,id,v)=>{
      if(Same(name,"System sounds")&&key!=consoleId)return;
-     GraphSession(name,key,v);
+     // Prime paused sessions before their next burst without showing them as playing.
+     if(watcher!=null&&!Same(name,"System sounds")){
+      var control=(Control)v;
+      int state;control.State(out state);
+      if(state==0){
+       int pid;control.Pid(out pid);
+       if(pid!=selfId&&pid>0){
+        string instance=key+"|"+id;
+        if(!defaultLevels.Contains(instance)||sessionLevels.Disconnected.Contains(name))sessionLevels.Apply(name,v);
+        currentLevels.Add(instance);
+       }
+       return;
+      }
+     }
+     GraphSession(name,key,id,v);
      if(levels.Add(name)){
       var channel=draft.Channels.Find(c=>!c.Include&&Same(c.Name,name));
       if(channel!=null){
@@ -132,16 +150,16 @@ partial class Mixer {
       var meter=(PeakMeter)Marshal.GetUniqueObjectForIUnknown(ptr);
       meters.Add(meter,name);
      }finally{Marshal.Release(ptr);}
-    },true,key==consoleId);
+    },watcher==null,key==consoleId);
    }catch(COMException){countdown=5;}
   }
   FinishGraphScan();
  }
  void UpdateActivity(){
   ReadLiveMeters();
-  if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitoring))return;
+  if(WindowState==FormWindowState.Minimized&&!HasDefaults&&!applications.Values.Any(n=>n.Detached||n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitoring))return;
   if(--countdown<=0){
-   countdown=applications.Values.Any(n=>n.Queued)?10:40;
+   countdown=HasDefaults||applications.Values.Any(n=>n.Queued)?10:40;
    try{ScanSessions();}catch(Exception ex){graph.Notify("Audio scan failed. "+ex.Message);}
   }
   foreach(var pair in sources){
@@ -167,6 +185,6 @@ partial class Mixer {
  partial void SetupActivity(){
   pulse.Tick+=(s,e)=>UpdateActivity();
   Shown+=(s,e)=>pulse.Start();
-  Disposed+=(s,e)=>{pulse.Dispose();ClearMeters();};
+  Disposed+=(s,e)=>{pulse.Dispose();if(watcher!=null)watcher.Dispose();ClearMeters();};
  }
 }
