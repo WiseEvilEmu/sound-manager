@@ -116,7 +116,7 @@ partial class Mixer {
   dirty=true;
  }
  partial void RecallGraph(Preset preset){
-  var devices=Audio.Outputs();
+  var devices=Audio.Outputs().Where(d=>!Routing.Virtual(d)).ToList();
   var missing=new List<string>();
   foreach(var level in preset.Outputs){
    if(level.Id==preset.DeviceId)continue;

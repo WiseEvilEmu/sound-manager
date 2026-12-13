@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 partial class Mixer {
  static bool Moving(TraceView view){
@@ -29,6 +30,7 @@ partial class Mixer {
     Console.WriteLine("Input strips: "+m.inputs.Controls.Count+" / Session meters: "+m.meters.Count);
     foreach(var meter in m.meters.Keys){float value;meter.Peak(out value);}
     foreach(var strip in m.inputs.Controls)if(strip is InputStrip)((InputStrip)strip).CheckMeter();
+    if(m.endpoints.Values.Any(d=>d.Virtual))throw new Exception("Virtual destination visible");
     if(m.sources.Count==0)throw new Exception("No playback meters");
     if(p==m.presets[0]){
      for(int i=0;i<85;i++){m.UpdateActivity();System.Threading.Thread.Sleep(40);}

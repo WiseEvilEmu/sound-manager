@@ -214,12 +214,14 @@ partial class Mixer {
   var labels=new Dictionary<string,string>();
   var active=new HashSet<string>();
   var devices=Audio.Outputs();
-  BeginGraphScan(devices);
+  BeginGraphScan(devices.Where(d=>!Routing.Virtual(d)).ToList());
   foreach(var d in devices){
    string key=d.Id;
-   labels[key]=d.Name.Replace(" (Elgato Virtual Audio)","  /  Elgato");
-   try{sources.Add(Audio.Open<PeakMeter>(key),key);}
-   catch(Exception){failures++;}
+   if(!Routing.Virtual(d)){
+    labels[key]=d.Name;
+    try{sources.Add(Audio.Open<PeakMeter>(key),key);}
+    catch(Exception){failures++;}
+   }
    var apps=new HashSet<string>();
    try{
     Audio.Visit(key,(name,id,v)=>{
@@ -237,7 +239,7 @@ partial class Mixer {
      }finally{Marshal.Release(ptr);}
     },true);
    }catch(Exception){failures++;}
-   if(apps.Count>0){
+   if(apps.Count>0&&labels.ContainsKey(key)){
     active.Add(key);
     labels[key]+="  ·  "+string.Join(", ",apps);
    }

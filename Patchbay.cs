@@ -17,7 +17,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  Port cable,turn,hover;
  Point mouse,origin;
  int initial,scrollA,scrollB;
- bool showInputs,virtuals;
+ bool showInputs;
  public string Message{get{return notice;}}
  string notice="";
  DateTime until;
@@ -36,14 +36,14 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(turn!=null||cable!=null)return;
   apps=a.OrderByDescending(n=>n.Routes.Count>0).ThenByDescending(n=>n.Queued).ThenBy(n=>n.Name).ToList();
   inputs=m.OrderBy(n=>n.Virtual).ThenBy(n=>n.Name).ToList();
-  outputs=d.OrderByDescending(n=>n.Default).ThenByDescending(n=>apps.Concat(inputs).Any(x=>x.Routes.Contains(n.Id))).ThenBy(n=>n.Virtual).ThenBy(n=>n.Name).ToList();
+  outputs=d.Where(n=>!n.Virtual).OrderByDescending(n=>n.Default).ThenByDescending(n=>apps.Concat(inputs).Any(x=>x.Routes.Contains(n.Id))).ThenBy(n=>n.Name).ToList();
   LayoutNodes();
  }
  const int top=126,step=95,w=370;
  int Rows{get{return Math.Max(1,(Height-163)/step);}}
  void LayoutNodes(){
   var all=showInputs?inputs:apps;
-  var sinks=outputs.Where(n=>virtuals||!n.Virtual||all.Any(x=>x.Routes.Contains(n.Id)||x.Requested==n.Id)).ToList();
+  var sinks=outputs;
   scrollA=Math.Max(0,Math.Min(scrollA,all.Count-Rows));scrollB=Math.Max(0,Math.Min(scrollB,sinks.Count-Rows));
   left=all.Skip(scrollA).Take(Rows).ToList();right=sinks.Skip(scrollB).Take(Rows).ToList();
   for(int i=0;i<left.Count;i++){
@@ -137,7 +137,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  Rectangle StopInputs{get{return new Rectangle(Width/2-121,85,242,30);}}
  Rectangle Presets{get{return new Rectangle(Width-170,17,138,36);}}
  Rectangle RefreshButton{get{return new Rectangle(Width-272,17,90,36);}}
- Rectangle VirtualButton{get{return new Rectangle(Width-205,85,173,30);}}
  Rectangle AppsButton=new Rectangle(32,85,105,30),InputsButton=new Rectangle(145,85,112,30);
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -153,7 +152,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
   Chip(g,AppsButton,"Apps   "+apps.Count,!showInputs);Chip(g,InputsButton,"Inputs   "+inputs.Count,showInputs);
   T(g,"OUTPUTS",bold,text,Width-402,85,160,30);
-  Chip(g,VirtualButton,virtuals?"Hide unused virtual":"Show virtual outputs",virtuals);
   foreach(var n in left){
    foreach(string id in n.Routes){
     var dest=right.Find(d=>d.Id==id);
@@ -175,9 +173,9 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   foreach(var n in left.Concat(right))Node(g,n);
   if(left.Count==0)T(g,"No sources available",small,sub,32,top,w,45,true);
   int count=showInputs?inputs.Count:apps.Count;
-  int total=outputs.Count(n=>virtuals||!n.Virtual||(showInputs?inputs:apps).Any(a=>a.Routes.Contains(n.Id)||a.Requested==n.Id));
+  int total=outputs.Count;
   if(count>Rows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+"  ↕",mono,sub,280,85,125,30,true);
-  if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-319,85,108,30,true);
+  if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-151,85,108,30,true);
   string hint="Drag a source jack to an output   ·   Right-click to reset   ·   Scroll a column for more   ·   ★ Windows default";
   if(hover!=null){
    hint=(hover.Virtual?"Virtual  /  ":"")+hover.Name+"    /    "+(hover.Output?"Master volume":hover.Input?(hover.Monitor==null?"Drag to an output to monitor":"Right-click to disconnect"):string.Join(", ",outputs.Where(d=>hover.Routes.Contains(d.Id)).Select(d=>d.Name)));
@@ -202,7 +200,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   if(Presets.Contains(mouse)){Editor();return;}
   if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
-  if(VirtualButton.Contains(mouse)){virtuals=!virtuals;scrollB=0;LayoutNodes();return;}
   if(AppsButton.Contains(mouse)||InputsButton.Contains(mouse)){
    showInputs=InputsButton.Contains(mouse);scrollA=scrollB=0;LayoutNodes();return;
   }

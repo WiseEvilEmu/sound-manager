@@ -10,7 +10,7 @@ The graph saves app connections you explicitly drag, per-app volume and mute edi
 
 ## Routing view
 
-Sound Manager opens on a graph of Windows playback sessions. Apps and recording inputs are on the left. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Virtual channels in use stay visible. Show virtual outputs reveals the rest.
+Sound Manager opens on a graph of Windows playback sessions. Apps and recording inputs are on the left. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Elgato virtual outputs are excluded from destination lists.
 
 - Drag an app's round connector onto an output card. Windows saves that app assignment across launches, including its communications role. Right-click an active app to return it to Windows default. An idle app waits for playback while Sound Manager stays open. Right-click to cancel a pending drag.
 - A solid cable represents an open playback session, even if silent. A dashed amber cable shows a requested destination awaiting an active session. Apps may keep their old device until playback restarts. Wave Link can also restore its own assignments. The graph shows Windows sessions and does not infer internal connections within third-party mixers.
@@ -62,7 +62,7 @@ The Inputs panel scrolls through all connected Windows recording endpoints, incl
 
 Uncheck the box, click Refresh, or exit to close the input. Minimizing keeps enabled inputs open. Stop preset only stops automatic app level changes. Refresh also detects connected or disconnected devices.
 
-Playback shows Windows playback devices, including Elgato virtual channels. Green names indicate open streams. The trace shows actual signal. App strips show the strongest matching live session across all outputs. Idle means no active matching session meter was found. Preset volume changes and Capture from output still use only the selected device. Switch to Inputs for microphones. Detailed input streams remain open when switching tabs. Teal shows activity and orange marks peaks at or above 98 percent of full scale. Quiet signals are visually enlarged.
+Playback excludes Elgato virtual channels. Green names indicate open streams. The trace shows actual signal. App strips show the strongest matching live session across all outputs. Idle means no active matching session meter was found. Preset volume changes and Capture from output still use only the selected device. Switch to Inputs for microphones. Detailed input streams remain open when switching tabs. Teal shows activity and orange marks peaks at or above 98 percent of full scale. Quiet signals are visually enlarged.
 
 
 ## Moving apps from Wave Link
