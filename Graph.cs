@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+sealed class Signal {
+ public float Level,Hold;
+ int ticks;
+ public static float Scale(float p){return p<=0?0:Math.Max(0,Math.Min(1,1+(float)Math.Log10(p)/3));}
+ public void Feed(float p){
+  Level=Math.Max(Scale(p),Level-0.035f);
+  if(Level>=Hold){Hold=Level;ticks=22;}
+  else if(--ticks<0)Hold=Math.Max(Level,Hold-0.02f);
+ }
+}
+sealed partial class Port {
+ public string Id,Name;
+ public SourceGroup Group;
+ public List<Port> Members;
+ public bool Child;
+ public bool Input,Output,Muted,Virtual,Default,Unavailable;
+ public int Volume;
+ public int GainDb{get;private set;}
+ float inputScale=1;
+ public float InputScale{get{return inputScale;}}
+ public void SetGain(int db){
+  GainDb=Math.Max(-24,Math.Min(24,db));
+  inputScale=(float)Math.Pow(10,GainDb/20.0);
+ }
+ public void InputPeak(float peak){Signal.Feed(peak*InputScale);}
+ public Rectangle Box;
+ public Signal Signal=new Signal();
+ public HashSet<string> Routes=new HashSet<string>();
+ public HashSet<int> Processes=new HashSet<int>();
+ public string Requested;
+ public bool Queued;
+ public InputMonitor Monitor{get{return Feeds.Values.FirstOrDefault();}}
+ public WaveReader LiveMeter;
+ public void StopMeter(){
+  if(LiveMeter!=null)LiveMeter.Dispose();
+  LiveMeter=null;
+ }
+ public Color Color;
+ public Point Jack{get{return new Point(Output?Box.Left:Box.Right,Box.Top+Box.Height/2);}}
+ public void Disconnect(){
+  ClearCopies();
+  Routes.Clear();Requested=null;Queued=false;
+ }
+}
+partial class Mixer {
+ int selfId=System.Diagnostics.Process.GetCurrentProcess().Id;
+ Patchbay graph;
+ readonly Dictionary<string,Port> applications=new Dictionary<string,Port>(StringComparer.OrdinalIgnoreCase);
+ readonly Dictionary<string,Port> endpoints=new Dictionary<string,Port>();
+ readonly Dictionary<string,Port> microphones=new Dictionary<string,Port>();
+ readonly Dictionary<PeakMeter,string> inputMeters=new Dictionary<PeakMeter,string>();
+ string autoMeterId;
+ string savedMeterId;
+ static string MeterFile{get{return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file)),"LiveMeter.txt");}}
+ void StartSavedMeter(){
+  try{
+   if(!System.IO.File.Exists(MeterFile))return;
+   savedMeterId=autoMeterId=System.IO.File.ReadAllText(MeterFile).Trim();
+   if(autoMeterId.Length==0)return;
+   Port n;
+   if(microphones.TryGetValue(autoMeterId,out n))OpenMeter(n);
+   else graph.Notify("Saved microphone unavailable. Reconnect it and click Refresh.");
+  }catch(Exception ex){graph.Notify("Cannot load microphone setting. "+ex.Message);}
+ }
+ void MeterOptions(Port n){
+  bool saved=savedMeterId==n.Id;
+  var menu=new ContextMenuStrip();
+  menu.Items.Add(saved?"Disable live meter at startup":"Use this live meter at startup",null,(s,e)=>Run(()=>{
+   System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(MeterFile));
+   System.IO.File.WriteAllText(MeterFile,saved?"":n.Id);
+   savedMeterId=autoMeterId=saved?null:n.Id;
+   graph.Notify(saved?"Automatic live meter disabled.":n.Name+" will open for metering on startup.");
+  }));
+  menu.Closed+=(s,e)=>BeginInvoke((Action)menu.Dispose);
+  menu.Show(System.Windows.Forms.Cursor.Position);
+ }
+ void OpenMeter(Port n){
+  if(n.LiveMeter!=null)return;
+  try{
+   n.LiveMeter=new WaveReader(n.Id);
+   graph.Notify(n.Name+"   ·   Live meter on. No playback added.");
+  }catch(Exception ex){graph.Notify("Cannot open "+n.Name+". "+ex.Message);}
+ }
+ void ToggleMeter(Port n){
+  if(n.LiveMeter!=null){
+   n.StopMeter();
+   if(autoMeterId==n.Id)autoMeterId=null;
+   graph.Notify(n.Name+"   ·   Live meter stopped for this session.");
+  }else OpenMeter(n);
+ }
+ void ReadLiveMeters(){
+  foreach(var n in microphones.Values){
+   if(n.LiveMeter==null)continue;
+   try{
+    float peak=n.LiveMeter.Read();
+    if(n.Monitor==null)n.InputPeak(peak);
+   }catch(Exception ex){
+    n.StopMeter();graph.Notify(n.Name+" meter stopped. "+ex.Message);
+   }
+  }
+ }
+ Port AppNode(string name){
+  Port n;
+  if(!applications.TryGetValue(name,out n)){
+   n=new Port{Id=name,Name=name,Volume=Position(70)};
+   applications.Add(name,n);
+  }
+  return n;
+ }
+ void BeginGraphScan(List<Output> devices){
+  string current=null;
+  try{current=Audio.Current(1);}catch(COMException){}
+  foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();}
+  foreach(var key in endpoints.Keys.Except(devices.Select(d=>d.Id)).ToList())endpoints.Remove(key);
+  foreach(var d in devices){
+   Port n;
+   if(!endpoints.TryGetValue(d.Id,out n))endpoints.Add(d.Id,n=new Port{Id=d.Id,Output=true});
+   n.Name=d.Name.Replace(" (Elgato Virtual Audio)","").Replace(" (Realtek(R) Audio)","").Replace("  )",")");
+   n.Virtual=Routing.Virtual(d);n.Default=d.Id==current;
+   try{var level=Audio.Master(d.Id);n.Volume=(int)level.Value;n.Muted=level.Muted;n.Unavailable=false;}
+   catch(Exception){n.Unavailable=true;}
+  }
+  foreach(var c in draft.Channels){
+   var n=AppNode(c.Name);n.Volume=Position(c.Value);n.Muted=c.Muted;
+  }
+ }
+ void GraphSession(string name,string output,Volume session){
+  int pid;((Control)session).Pid(out pid);
+  if(pid<=0||pid==selfId)return;
+  var node=AppNode(name);
+  if(node.Processes.Count==0){
+   var level=Audio.Read(session);node.Volume=Position(level.Value);node.Muted=level.Muted;
+  }
+  node.Processes.Add(pid);node.Routes.Add(output);
+ }
+ float MonitorGain(Port n){return n.Muted?0:n.InputScale*Gain(n.Volume)/100;}
+ void UpdateMonitorGain(Port n){
+  float gain=MonitorGain(n);
+  foreach(var feed in n.Feeds.Values)feed.Gain=gain;
+ }
+ void RestoreGain(Port n,Preset preset){
+  var setting=preset==null?null:preset.InputGains.Find(x=>x.Id==n.Id);
+  n.SetGain(setting==null?0:setting.Db);
+  UpdateMonitorGain(n);
+ }
+ void ChangeGain(Port n,int db){
+  if(!n.Input||n.Unavailable)return;
+  int old=n.GainDb;
+  n.SetGain(db);
+  if(old==n.GainDb)return;
+  UpdateMonitorGain(n);
+  draft.InputGains.RemoveAll(x=>x.Id==n.Id);
+  if(n.GainDb!=0)draft.InputGains.Add(new InputGain{Id=n.Id,Db=n.GainDb});
+  dirty=true;graph.Invalidate();
+ }
+ void GraphInputs(){
+  foreach(var meter in inputMeters.Keys)Marshal.ReleaseComObject(meter);
+  inputMeters.Clear();
+  var devices=Audio.Outputs(1);
+  foreach(string id in microphones.Keys.Except(devices.Select(d=>d.Id)).ToList()){
+   microphones[id].StopMeter();microphones[id].Disconnect();microphones.Remove(id);
+  }
+  foreach(var d in devices){
+   Port n;
+   if(!microphones.TryGetValue(d.Id,out n)){
+    n=new Port{Id=d.Id,Name=d.Name,Input=true,Volume=Position(3),Virtual=Routing.Virtual(d)};
+    microphones.Add(d.Id,n);
+    RestoreGain(n,draft);
+   }
+   try{inputMeters.Add(Audio.Open<PeakMeter>(d.Id),d.Id);}catch(COMException){}
+   if(d.Id==autoMeterId)OpenMeter(n);
+  }
+ }
+ void FinishGraphScan(){
+  if(graph==null)return;
+  // Keep discovered sources available for routing when playback stops.
+  foreach(var n in applications.Values){
+   if(!n.Muted)n.Detached=false;
+   if(n.Queued&&n.Processes.Count>0){
+    n.Queued=false;
+    Port dest;
+    if(n.Requested!=null&&!endpoints.TryGetValue(n.Requested,out dest)){
+     graph.Notify("Output disconnected. Connect "+n.Name+" again.");n.Requested=null;
+    }else SetRoute(n,n.Requested==null?null:endpoints[n.Requested]);
+   }
+   if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
+   if(n.Requested!=null&&!n.Queued&&DateTime.UtcNow<n.CheckAfter)countdown=Math.Min(countdown,3);
+   ReconcileCopies(n);
+  }
+  ArrangeGroups();
+ }
+ void GraphTick(Dictionary<string,float> peaks){
+  if(graph==null)return;
+  foreach(var n in applications.Values){float p;peaks.TryGetValue(n.Name,out p);n.Signal.Feed(p);}
+  foreach(var item in inputMeters){
+   float p=0;try{item.Key.Peak(out p);}catch(COMException){}
+   var n=microphones[item.Value];if(n.Monitor==null&&n.LiveMeter==null)n.InputPeak(p);
+  }
+  UpdateCopies();
+  Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":
+   microphones.Values.Any(x=>x.LiveMeter!=null)?"Sound Manager  •  Microphone meter active":"Sound Manager";
+  foreach(var group in groupNodes.Values)Summarize(group);
+  if(graph.Visible){
+   string caption=dirty?"Save *":"Save";
+   if(quickSave.Text!=caption)quickSave.Text=caption;
+   graph.Invalidate();
+  }
+ }
+ void Connect(Port n,Port dest){
+  if(n.Group!=null){RouteGroup(n,dest);return;}
+  if(SetRoute(n,dest)&&!n.Input){n.ClearCopies();RecordRoute(n,dest);}
+ }
+ bool SetRoute(Port n,Port dest,bool confirmed=false){
+  try{
+   if(n.Input){
+    if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return true;}
+    if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
+    if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
+    n.Disconnect();StartInput(n,dest);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
+   }
+   if(Same(n.Name,"System sounds"))throw new Exception("System sounds use the Windows default. Select a preset to change it.");
+   // Paused apps can have a Windows session even without an active meter.
+   var ids=new HashSet<int>(n.Processes);
+   if(ids.Count==0){
+    foreach(var device in endpoints.Keys){
+     try{
+      Audio.Visit(device,(name,instance,v)=>{
+       if(!Same(name,n.Name))return;
+       int pid;((Control)v).Pid(out pid);
+       if(pid>0&&pid!=selfId)ids.Add(pid);
+      });
+     }catch(COMException){}
+    }
+   }
+   if(ids.Count==0){
+    n.Detached=false;
+    n.Requested=dest==null?null:dest.Id;n.Queued=dest!=null;
+    countdown=0;
+    graph.Notify(n.Queued?"Will route "+n.Name+" when it starts playing.":"Connection cancelled.");return true;
+   }
+   using(var policy=new AppPolicy())policy.Route(ids,dest==null?null:dest.Id);
+   n.Detached=false;
+   n.Requested=dest==null?Audio.Current(1):dest.Id;n.Queued=false;countdown=0;
+   n.CheckAfter=DateTime.UtcNow.AddMilliseconds(800);
+   graph.Notify(n.Name+" assigned to "+(dest==null?"Windows default":dest.Name)+".");
+   return true;
+  }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);return false;}
+ }
+ void Turn(Port n,int value,bool mute){
+  if(n.Group!=null){ChangeGroup(n,value,mute);return;}
+  try{
+   if(n.Output){
+    var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
+    n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);ReadMaster();return;
+   }
+   if(mute)n.Muted=!n.Muted;else n.Volume=value;
+   if(n.Input){
+    UpdateMonitorGain(n);
+    return;
+   }
+   SetAppLevel(n,value,n.Muted,mute);
+   graph.Notify(status.Text);
+  }catch(Exception e){graph.Notify(e.Message);}
+ }
+ bool SetAppLevel(Port n,int value,bool muted,bool mute){
+   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
+   if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
+   if(!mute)c.Value=Gain(value);
+   c.Muted=muted;c.Include=true;dirty=true;
+   bool applied=AdjustApp(c,mute);
+   n.Muted=muted;
+   if(!muted)n.Detached=false;
+   return applied;
+ }
+ partial void SetupGraph(){
+  FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;
+  ClientSize=new Size(1240,660);MinimumSize=Size;
+  ClientSize=new Size(1240,Math.Max(660,Math.Min(740,Screen.FromControl(this).WorkingArea.Height-48)));
+  graph=new Patchbay{Dock=DockStyle.Fill};
+  SetupPicker();
+  graph.Link=Connect;graph.Change=Turn;
+  graph.ChangeGain=ChangeGain;
+  graph.ToggleMeter=ToggleMeter;
+  graph.MeterOptions=MeterOptions;
+  Shown+=(s,e)=>StartSavedMeter();
+  graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
+  graph.WillMute=WillMute;
+  graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
+  graph.EditGroup=g=>Run(()=>EditGroup(g));
+  graph.ToggleGroup=g=>{g.Expanded=!g.Expanded;dirty=true;graph.Reflow();};
+  graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
+  graph.Editor=()=>{DrawRows();graph.Visible=false;};
+  Btn("Routing",348,19,120,()=>{graph.Visible=true;graph.BringToFront();graph.Focus();countdown=0;},true);
+  Controls.Add(graph);graph.BringToFront();
+  Disposed+=(s,e)=>{
+   foreach(var n in microphones.Values)n.StopMeter();
+   foreach(var n in microphones.Values.Concat(applications.Values))n.Disconnect();
+   foreach(var m in inputMeters.Keys)Marshal.ReleaseComObject(m);
+   inputMeters.Clear();
+  };
+ }
+}

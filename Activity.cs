@@ -10,7 +10,7 @@ interface PeakMeter {void Peak(out float value);}
 [ComImport,Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Client {
  void Init(int mode,int flags,long duration,long period,IntPtr format,IntPtr session);
- void Size();void Latency();void Padding();void Supported();void Format(out IntPtr format);
+ void Size(out int frames);void Latency();void Padding(out int frames);void Supported();void Format(out IntPtr format);
  void Period();void Start();void Stop();void Reset();void Event();
  void Service(ref Guid guid,[MarshalAs(UnmanagedType.IUnknown)]out object service);
 }
@@ -53,7 +53,7 @@ sealed class WaveReader:IDisposable {
    client.Start();started=true;
   }catch{Dispose();throw;}
  }
- public void Read(TraceView view){
+ public float Read(TraceView view=null){
   float low=0,high=0;
   int frames,flags;IntPtr ptr;
   for(int i=0;i<32;i++){
@@ -74,7 +74,8 @@ sealed class WaveReader:IDisposable {
     }
    }finally{packets.Release(frames);}
   }
-  view.Push(low,high);
+  if(view!=null)view.Push(low,high);
+  return Math.Max(-low,high);
  }
  public void Dispose(){
   if(started)try{client.Stop();}catch(COMException){}
@@ -213,15 +214,20 @@ partial class Mixer {
   var levels=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   var labels=new Dictionary<string,string>();
   var active=new HashSet<string>();
-  foreach(var d in Audio.Outputs()){
+  var devices=Audio.Outputs();
+  BeginGraphScan(devices.Where(d=>!Routing.Virtual(d)).ToList());
+  foreach(var d in devices){
    string key=d.Id;
-   labels[key]=d.Name.Replace(" (Elgato Virtual Audio)","  /  Elgato");
-   try{sources.Add(Audio.Open<PeakMeter>(key),key);}
-   catch(Exception){failures++;}
+   if(!Routing.Virtual(d)){
+    labels[key]=d.Name;
+    try{sources.Add(Audio.Open<PeakMeter>(key),key);}
+    catch(Exception){failures++;}
+   }
    var apps=new HashSet<string>();
    try{
     Audio.Visit(key,(name,id,v)=>{
      apps.Add(name);
+     GraphSession(name,key,v);
      Action<Level> show;
      if(rowLevels.TryGetValue(name,out show)&&levels.Add(name))show(Audio.Read(v));
      if(running!=null&&key!=running.DeviceId&&!name.StartsWith("Elgato.",StringComparison.OrdinalIgnoreCase)&&
@@ -234,7 +240,7 @@ partial class Mixer {
      }finally{Marshal.Release(ptr);}
     },true);
    }catch(Exception){failures++;}
-   if(apps.Count>0){
+   if(apps.Count>0&&labels.ContainsKey(key)){
     active.Add(key);
     labels[key]+="  ·  "+string.Join(", ",apps);
    }
@@ -259,12 +265,14 @@ partial class Mixer {
    y+=61;
   }
   playback.ResumeLayout();
+  FinishGraphScan();
  }
  void UpdateActivity(){
+  ReadLiveMeters();
   foreach(var item in inputs.Controls)if(item is InputStrip)((InputStrip)item).Tick();
-  if(WindowState==FormWindowState.Minimized)return;
+  if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitor!=null))return;
   if(--countdown<=0){
-   countdown=40;
+   countdown=applications.Values.Any(n=>n.Queued)?10:40;
    try{ScanSessions();}catch(Exception){failures++;}
   }
   var sounding=new HashSet<string>();
@@ -274,6 +282,7 @@ partial class Mixer {
     float p;pair.Key.Peak(out p);
     if(float.IsNaN(p))continue;
     view.Push(-p,p);
+    Port sink;if(endpoints.TryGetValue(pair.Value,out sink))sink.Signal.Feed(p);
     var selected=target.SelectedItem as Output;
     if(selected!=null&&pair.Value==selected.Id)masterTrace.Push(-p,p);
     if(p>0.00001f)sounding.Add(pair.Value);
@@ -286,6 +295,7 @@ partial class Mixer {
     if(!float.IsNaN(p))peaks[pair.Value]=Math.Max(old,p);
    }catch(COMException){}
   }
+  GraphTick(peaks);
   foreach(var pair in traces){
    float p;
    if(peaks.TryGetValue(pair.Value,out p))pair.Key.Push(-p,p);
@@ -298,6 +308,7 @@ partial class Mixer {
   while(inputs.Controls.Count>0)inputs.Controls[0].Dispose();
   try{
    int y=0;
+   GraphInputs();
    foreach(var device in Audio.Outputs(1).OrderBy(d=>d.Name.Contains("Elgato Virtual Audio"))){
     Place(new InputStrip(device),0,y,298,86,inputs);y+=94;
    }
@@ -305,7 +316,7 @@ partial class Mixer {
   }catch(Exception){Caption("Inputs unavailable. Try Refresh.",0,0,298,32,10,false,inputs);}
  }
  partial void SetupActivity(){
-  ClientSize=new Size(1240,660);
+  ClientSize=new Size(1240,690);
   releasePins.Text="On Apply, reset checked running apps from Elgato to Windows default (persistent)";
   Place(releasePins,244,550,355,62);
   Place(new Panel{BackColor=paper},893,20,2,620);

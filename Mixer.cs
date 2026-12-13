@@ -9,16 +9,45 @@ using System.Xml.Serialization;
 public class Channel:Level {
  public string Name;
  public bool Include;
+ // null leaves Windows alone, empty restores the default, otherwise an endpoint ID.
+ public string RouteId;
+ public List<string> ExtraOutputs=new List<string>();
+}
+public class DeviceLevel:Level {public string Id;}
+public class InputGain {
+ public string Id;
+ public int Db;
+}
+public class GroupMember {
+ public string Id,Name;
+ public bool Input;
+ public float Weight=1;
+ public bool RestoreSound;
+ public GroupMember Copy(){return (GroupMember)MemberwiseClone();}
+}
+public class SourceGroup {
+ public string Name;
+ public bool Expanded;
+ public List<GroupMember> Members=new List<GroupMember>();
+ public SourceGroup Copy(){
+  return new SourceGroup{Name=Name,Expanded=Expanded,Members=Members.Select(m=>m.Copy()).ToList()};
+ }
 }
 public class Preset {
+ public List<InputGain> InputGains=new List<InputGain>();
+ public List<SourceGroup> Groups=new List<SourceGroup>();
  public string Name,DeviceId,DeviceName;
  public Level Master;
+ public List<DeviceLevel> Outputs=new List<DeviceLevel>();
  public List<Channel> Channels=new List<Channel>();
  public override string ToString(){return Name;}
  public Preset Copy(){
   var p=(Preset)MemberwiseClone();
   if(Master!=null)p.Master=new Level{Value=Master.Value,Muted=Master.Muted};
-  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
+  p.Groups=Groups.Select(g=>g.Copy()).ToList();
+  p.InputGains=InputGains.Select(x=>new InputGain{Id=x.Id,Db=x.Db}).ToList();
+  p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
+  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,ExtraOutputs=new List<string>(c.ExtraOutputs),Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
   return p;
  }
 }
@@ -52,6 +81,11 @@ partial class Mixer:Form {
  partial void RefreshInputs();
  partial void AddTrace(Panel row,string name);
  partial void SetupActivity();
+ partial void SetupGraph();
+ partial void UpdatePicker();
+ partial void RestoreInputGains();
+ partial void PresetNotice(string message);
+ partial void RecallGraph(Preset preset);
  void RefreshDevices(){
   RefreshInputs();
   loading=true;
@@ -65,10 +99,11 @@ partial class Mixer:Form {
   target.SelectedItem=target.Items.Cast<Output>().FirstOrDefault(d=>draft!=null&&d.Id==draft.DeviceId);
   ReadMaster();ResetMasterMeter();
  }
- void LoadPreset(Preset p){
+ void LoadPreset(Preset p,bool restoreGains=true){
   loading=true;
   try{
-   draft=p.Copy();library.SelectedItem=p;title.Text=p.Name;SelectDevice();DrawRows();dirty=false;
+   draft=p.Copy();library.SelectedItem=p;title.Text=p.Name;SelectDevice();DrawRows();dirty=false;UpdatePicker();
+   if(restoreGains)RestoreInputGains();
    status.Text=target.SelectedIndex<0?"Unavailable: "+p.DeviceName+". Choose a connected output.":"Volume and mute are live. Apply switches outputs and recalls checked app levels.";
   }finally{loading=false;}
  }
@@ -94,7 +129,7 @@ partial class Mixer:Form {
   dirty=true;DrawRows();status.Text="Captured "+levels.Count+" apps on the selected output. Save to keep these settings.";
  }
  partial void VisitPlaying(string name,Action<Volume> change);
- void AdjustApp(Channel c,bool muteOnly){
+ bool AdjustApp(Channel c,bool muteOnly){
   int changed=0,failed=0;
   Action<Volume> change=v=>{
    try{
@@ -117,7 +152,8 @@ partial class Mixer:Form {
    status.Text=failed>0?c.Name+" could not update every session. Check Windows mixer.":
     changed==0?c.Name+" has no audio session. Start playback and apply the preset.":
     c.Name+" updated live. Save to keep these settings.";
-  }catch(Exception ex){status.Text=c.Name+" could not update. "+ex.Message;}
+   return changed>0&&failed==0;
+  }catch(Exception ex){status.Text=c.Name+" could not update. "+ex.Message;return false;}
  }
  readonly Dictionary<string,Action<Level>> rowLevels=new Dictionary<string,Action<Level>>(StringComparer.OrdinalIgnoreCase);
  // Store the actual session gain in percent, including fractions. Only the
@@ -189,11 +225,14 @@ partial class Mixer:Form {
   if(p.Name=="")throw new Exception("Enter a preset name.");
   return p;
  }
- void Commit(List<Preset> next,Preset select){
+ void WritePresets(List<Preset> next){
   Directory.CreateDirectory(Path.GetDirectoryName(file));
   using(var f=File.Create(file+".tmp"))xml.Serialize(f,next);
   if(File.Exists(file))File.Replace(file+".tmp",file,file+".bak");else File.Move(file+".tmp",file);
-  presets=next;loading=true;library.Items.Clear();library.Items.AddRange(next.ToArray());LoadPreset(select);
+ }
+ void Commit(List<Preset> next,Preset select,bool restoreGains=true){
+  WritePresets(next);
+  presets=next;loading=true;library.Items.Clear();library.Items.AddRange(next.ToArray());LoadPreset(select,restoreGains);
  }
  void Save(){
   var p=Snapshot();var next=presets.ToList();
@@ -205,11 +244,68 @@ partial class Mixer:Form {
   }
   Commit(next,p);status.Text="Saved "+p.Name+". Apply to use this mix.";
  }
+ bool NameAvailable(string name,Preset except){
+  return name.Length>0&&name.Length<=80&&!presets.Any(p=>p!=except&&Same(p.Name,name));
+ }
+ string PromptPresetName(Preset rename){
+  using(var dialog=new Form{Text=rename==null?"Save preset as":"Rename preset",ClientSize=new Size(360,120),Font=Font,
+   StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false}){
+   var name=Place(new TextBox{Text=rename==null?title.Text+" copy":rename.Name,MaxLength=80,AccessibleName="New preset name"},16,18,328,28,dialog);
+   var cancel=Place(new Button{Text="Cancel",DialogResult=DialogResult.Cancel},148,66,92,34,dialog);
+   var create=Place(new Button{Text=rename==null?"Save":"Rename"},250,66,94,34,dialog);
+   dialog.AcceptButton=create;dialog.CancelButton=cancel;
+   dialog.Shown+=(s,e)=>{name.Focus();name.SelectAll();};
+   create.Click+=(s,e)=>{
+    if(!NameAvailable(name.Text.Trim(),rename)){
+     MessageBox.Show(dialog,"Enter a unique preset name of 1 to 80 characters.");name.Focus();return;
+    }
+    dialog.DialogResult=DialogResult.OK;
+   };
+   return dialog.ShowDialog(this)==DialogResult.OK?name.Text.Trim():null;
+  }
+ }
+ void RenamePreset(){
+  var p=(Preset)library.SelectedItem;
+  string name=PromptPresetName(p);
+  if(name!=null&&name!=p.Name)RenameSelected(name);
+ }
+ void RenameSelected(string name){
+  var p=(Preset)library.SelectedItem;
+  name=name.Trim();
+  if(!NameAvailable(name,p))throw new Exception("Enter a unique preset name.");
+  // Persist only the saved mix. Live edits stay in the current draft.
+  var renamed=p.Copy();renamed.Name=name;
+  int index=presets.IndexOf(p);
+  var next=presets.ToList();next[index]=renamed;
+  WritePresets(next);
+  loading=true;
+  try{
+   presets=next;library.Items[index]=renamed;library.SelectedIndex=index;
+   draft.Name=title.Text=name;
+   if(running!=null&&Same(running.Name,p.Name)){
+    running.Name=name;live.Text="Active   /   "+name;
+   }
+   UpdatePicker();
+  }finally{loading=false;}
+  status.Text="Renamed "+p.Name+" to "+name+"."+(dirty?" Mix edits are still unsaved.":"");
+  PresetNotice(status.Text);
+ }
  void Remove(){
   if(presets.Count<2)throw new Exception("Keep at least one preset.");
   var p=(Preset)library.SelectedItem;
-  if(MessageBox.Show("Delete "+p.Name+" and discard draft changes?","Delete preset",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-  var next=presets.Where(x=>x!=p).ToList();Commit(next,next[0]);
+  string prompt="Delete “"+p.Name+"”?"+(dirty?" Unsaved edits will also be discarded.":"")+
+   "\n\nCurrent playback will stay in place. No other preset will be applied.";
+  if(MessageBox.Show(this,prompt,"Delete preset",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)DeleteSelected();
+ }
+ void DeleteSelected(){
+  if(presets.Count<2)throw new Exception("Keep at least one preset.");
+  var p=(Preset)library.SelectedItem;
+  var next=presets.Where(x=>x!=p).ToList();
+  var select=next.FirstOrDefault(x=>running!=null&&Same(x.Name,running.Name))??next[Math.Min(library.SelectedIndex,next.Count-1)];
+  Commit(next,select,false);
+  if(running!=null&&Same(running.Name,p.Name))Stop();
+  status.Text="Deleted "+p.Name+". Selected "+select.Name+" without changing playback.";
+  PresetNotice(status.Text);
  }
  void Stop(){
   timer.Stop();running=null;seen.Clear();live.Text="Preset inactive";status.Text="Playback stays as it is. New sessions will keep their own levels.";
@@ -217,14 +313,18 @@ partial class Mixer:Form {
  void Sync(){
   if(Audio.Current(1)!=running.DeviceId){Stop();status.Text="Default output changed. Monitoring stopped.";return;}
   var now=new HashSet<string>();
-  Audio.Visit(running.DeviceId,(name,id,v)=>{
-   var c=running.Channels.FirstOrDefault(x=>x.Include&&Same(x.Name,name));
-   if(c==null)return;
-   if(!seen.Contains(id))Audio.Write(v,c);
-   now.Add(id);
-  });
+  foreach(var group in running.Channels.Where(x=>x.Include).GroupBy(x=>string.IsNullOrEmpty(x.RouteId)?running.DeviceId:x.RouteId)){
+   if(group.Key!=running.DeviceId&&!Audio.Outputs().Exists(d=>d.Id==group.Key))continue;
+   Audio.Visit(group.Key,(name,id,v)=>{
+    var c=group.FirstOrDefault(x=>Same(x.Name,name));
+    if(c==null)return;
+    string key=group.Key+"|"+id;
+    if(!seen.Contains(key))Audio.Write(v,c);
+    now.Add(key);
+   });
+  }
   seen=now;live.Text="Active   /   "+running.Name;
-  status.Text=now.Count+" matching sessions on "+running.DeviceName+". Watching for new sessions.";ReportRoutes();
+  status.Text=now.Count+" matching sessions. Default output is "+running.DeviceName+". Watching for new sessions.";ReportRoutes();
  }
  partial void PrepareRoutes(Preset preset);
  partial void ReportRoutes();
@@ -236,7 +336,7 @@ partial class Mixer:Form {
     Audio.Master(p.DeviceId,(int)p.Master.Value,p.Master.Muted);
     ReadMaster();
    }
-   Audio.Switch(p.DeviceId);running=p;PrepareRoutes(p);Sync();if(running!=null)timer.Start();
+   Audio.Switch(p.DeviceId);running=p;PrepareRoutes(p);RecallGraph(p);Sync();if(running!=null)timer.Start();
   }
   catch{Stop();throw;}
  }
@@ -250,7 +350,8 @@ partial class Mixer:Form {
   Caption("PRESETS",24,83,170,24,9,true);
   Place(library,24,115,190,300);library.BorderStyle=BorderStyle.None;library.BackColor=paper;library.IntegralHeight=false;
   library.Font=new Font("Segoe UI",13);
-  Btn("Delete preset",24,425,190,Remove);
+  Btn("Rename",24,425,92,RenamePreset);
+  Btn("Delete",122,425,92,Remove);
   Caption("To create a preset, edit the name and choose Save. A new name saves a copy.",24,470,190,95);
   Btn("Windows mixer",24,570,190,()=>System.Diagnostics.Process.Start("ms-settings:apps-volume"));
   Caption("PRESET NAME",244,83,175,24,9,true);Place(title,244,113,175,30);
@@ -279,6 +380,7 @@ partial class Mixer:Form {
   FormClosing+=(s,e)=>e.Cancel=!Discard();
   timer.Tick+=(s,e)=>{try{Sync();}catch(Exception ex){Stop();status.Text="Monitoring stopped. "+ex.Message;}};
   SetupActivity();
+  SetupGraph();
   RefreshDevices();
   if(File.Exists(file)){using(var f=File.OpenRead(file))presets=(List<Preset>)xml.Deserialize(f);}
   else{
