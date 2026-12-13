@@ -2,6 +2,12 @@
 
 Run SoundManager.exe on Windows. Wave Link is not required.
 
+## Stream to OBS or Discord
+
+With [VB-CABLE](https://vb-audio.com/Cable/) installed, click **Stream…** to locate the **Stream · VB-CABLE** output. If it is missing, **+ Stream** opens setup instructions. Drag an app, group or input to Stream to send a copy while keeping its existing playback. Select **CABLE Output (VB-Audio Virtual Cable)** as the recording input in the receiving app. Any app listening to this cable receives the same mix. Avoid sending the receiver back into its own mix.
+
+Keep Sound Manager running. Use **−** on the Stream wire to stop a send. An app needs a playback output to copy from. App sends can be saved with presets. Microphone sends need confirmation each session. The cable return and alternate 16-channel endpoint stay out of the graph. Keep physical devices as your Windows defaults.
+
 ## Multiple outputs
 
 **System sounds** shows the Windows notification output even between alerts. Drag normally to another output and confirm the Windows default change. This can move games and media apps using the default. The drag leaves the communications role alone. Each destination has its own notification volume and mute. If Windows links notifications and media, **Save** keeps the new playback device in the preset. Applying a preset still switches all playback roles. System sounds supports one destination and cannot be mirrored with Shift-drag.
@@ -16,9 +22,15 @@ Windows handles the primary app route. Sound Manager uses Windows process loopba
 
 Mirroring requires Windows 11 or a Windows build supporting process loopback. Protected audio or exclusive streams may be silent. Different device clocks, processing and wireless latency can cause delay or echo. This is live monitoring, not sample-synchronized playback. System sounds use the Windows default.
 
+## Manage apps
+
+Click **Manage apps** beside Sources. Pick a running window or type a process name such as **ChatGPT.exe**, then click **Add** and **Done**. Added apps stay visible when idle. A new node can only show a signal or change live volume when Windows exposes an audio session under that name.
+
+Uncheck an app to hide it, check it again to restore it, or choose **Show all**. **Done** remembers the list across presets and restarts. **Cancel** discards list edits. Hiding leaves playback, routing and group controls intact. Newly detected apps still appear automatically.
+
 ## Groups
 
-Click **+ Group** beside the source counts. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear once in the combined source list. To add a closed app that is missing from the list, choose **Preset levels → Add app by name** in the preset dropdown, type its process name and press Enter.
+Click **+ Group** beside **Manage apps**. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear once in the combined source list.
 
 - Click a group name to expand or collapse it. Use **Edit** to rename it, change membership or ungroup. Ungrouping leaves playback and routing intact.
 - The group knob shows the highest member knob position and scales the other members proportionally. The meter shows the strongest member peak. Group mute remembers which members were already muted. Expand the group to adjust individual levels and connections.

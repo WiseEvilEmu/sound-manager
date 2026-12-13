@@ -41,7 +41,7 @@ partial class Mixer {
   // Keep an existing assignment first, then promote a remaining mirror.
   return new[]{n.Requested}.Concat(n.Routes).Concat(n.Extras)
    .Where(x=>x!=null&&x!=id&&endpoints.ContainsKey(x))
-   .Select(x=>endpoints[x]).FirstOrDefault(x=>!x.Unavailable&&!x.Virtual);
+   .Select(x=>endpoints[x]).FirstOrDefault(x=>!x.Unavailable&&!x.Virtual&&!x.Stream);
  }
  bool WillMute(Port node,Port dest){
   return (node.Members??new List<Port>{node}).Any(n=>!n.Input&&!n.Muted&&
@@ -49,9 +49,14 @@ partial class Mixer {
  }
  void RemoveWire(Port node,Port dest){
   string id=dest.Id;
+  var members=node.Members??new List<Port>{node};
+  if(members.Any(n=>!n.Input&&n.Routes.Contains(id)&&Replacement(n,id)==null&&
+    n.Extras.Any(extra=>extra!=id&&endpoints.ContainsKey(extra)&&endpoints[extra].Stream))){
+   graph.Notify("Stream copies an app's playback. Keep one playback output or disconnect Stream first.");return;
+  }
   int muted=0,failed=0;
   bool moving=false;
-  foreach(var n in node.Members??new List<Port>{node}){
+  foreach(var n in members){
    if(!n.Assigned.Contains(id))continue;
    if(n.Input){n.StopCopy(id);continue;}
    if(!n.Routes.Contains(id)&&n.Requested!=id){
@@ -96,16 +101,38 @@ partial class Mixer {
   c.ExtraOutputs=n.Extras.ToList();
   dirty=true;
  }
- void ToggleCopy(Port node,Port dest){
+ void StreamSetup(){
+  RefreshDevices();ScanSessions();
+  var stream=endpoints.Values.FirstOrDefault(d=>d.Stream&&!d.Unavailable);
+  var receiver=Audio.Outputs(1).FirstOrDefault(d=>Routing.Cable(d));
+  if(stream==null||receiver==null){
+   if(MessageBox.Show(this,"A complete VB-CABLE pair was not detected. Install VB-CABLE, restart Windows if needed, then click Refresh.\n\nOpen the official VB-Audio download page?","Stream output",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes)
+    System.Diagnostics.Process.Start("https://vb-audio.com/Cable/");
+   return;
+  }
+  graph.RevealOutput(stream);
+  MessageBox.Show(this,"Drag apps or inputs onto Stream to copy their audio while keeping your normal playback.\n\nSelect this recording input in OBS or Discord\n"+receiver.Name+"\n\nKeep Sound Manager running. Avoid sending the receiving app back to the stream.","Stream output",MessageBoxButtons.OK,MessageBoxIcon.Information);
+ }
+ void ToggleCopy(Port node,Port dest,bool toggle=true){
   if(dest==null||!dest.Output||dest.Virtual||dest.Unavailable){graph.Notify("Choose a connected physical output.");return;}
   var members=(node.Members??new List<Port>{node})
    .Where(n=>!n.Unavailable&&!Same(n.Name,"System sounds")).ToList();
-  if(members.Count==0){graph.Notify("System sounds use one Windows output. Turn off Add output and drag normally to move them.");return;}
+  if(members.Count==0){graph.Notify("No eligible sources. System sounds cannot be copied.");return;}
   bool remove=members.Any(n=>n.Extras.Contains(dest.Id))&&members.All(n=>n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id);
+  if(remove&&!toggle){graph.Notify("Already connected to Stream. Hover over the wire and click − to disconnect.");return;}
+  if(dest.Stream&&!remove){
+   var receiver=Audio.Outputs(1).FirstOrDefault(Routing.Cable);
+   if(receiver==null){graph.Notify("CABLE Output is unavailable. Check Stream setup.");return;}
+   var listeners=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+   Audio.Visit(receiver.Id,(name,id,v)=>listeners.Add(name),true);
+   var loops=members.Where(n=>!n.Input&&!n.Extras.Contains(dest.Id)&&listeners.Contains(n.Name)).Select(n=>n.Name).ToList();
+   if(loops.Count>0&&MessageBox.Show(this,string.Join(", ",loops)+" is already listening to CABLE Output. Sending it back into Stream can cause echo or feedback. Continue?",
+      "Check stream routing",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+  }
   var opening=members.Where(n=>n.Input&&!n.Extras.Contains(dest.Id)).ToList();
   if(!remove&&opening.Count!=0){
-   string msg="Monitor these inputs on "+dest.Name+" as well?\n\n"+string.Join("\n",opening.Select(n=>n.Name))+
-    "\n\nUse headphones to prevent feedback. Existing monitor levels are shared across devices.";
+   string msg=(dest.Stream?"Send these inputs to apps listening to CABLE Output?":"Monitor these inputs on "+dest.Name+" as well?")+"\n\n"+string.Join("\n",opening.Select(n=>n.Name))+
+    "\n\nExisting monitor levels are shared across devices.";
    if(MessageBox.Show(this,msg,"Add monitor output",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
   }
   int changed=0;
@@ -114,11 +141,11 @@ partial class Mixer {
     if(!n.Extras.Contains(dest.Id))continue;
     n.StopCopy(dest.Id);
    }else{
-    if(n.Detached){
+    if(n.Detached&&!dest.Stream){
      if(SetRoute(n,dest)){RecordRoute(n,dest);changed++;}
      continue;
     }
-    if(n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id)continue;
+    if(n.Detached||n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id)continue;
     if(n.Input)StartInput(n,dest);
     else{
      n.Extras.Add(dest.Id);
@@ -129,7 +156,8 @@ partial class Mixer {
    changed++;
   }
   if(node.Group!=null)Summarize(node);
-  graph.Notify(changed==0?"Already the primary output. Drag normally to replace it.":
+  graph.Notify(changed==0&&dest.Stream?"Connect an app to a playback output first, then copy it to Stream.":
+   changed==0?"Already the primary output. Drag normally to replace it.":
    (remove?"Removed ":"Added ")+dest.Name+" for "+node.Name+(remove?".":"  ·  Shift-drag again to remove."));
   graph.Invalidate();
  }

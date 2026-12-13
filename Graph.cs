@@ -21,6 +21,8 @@ sealed partial class Port {
  public SourceGroup Group;
  public List<Port> Members;
  public bool Child;
+ public bool Hidden;
+ public bool Stream;
  public bool Input,Output,Muted,Virtual,Default,Unavailable;
  public int Volume;
  public int GainDb{get;private set;}
@@ -110,7 +112,7 @@ partial class Mixer {
  Port AppNode(string name){
   Port n;
   if(!applications.TryGetValue(name,out n)){
-   n=new Port{Id=name,Name=name,Volume=Position(70)};
+   n=new Port{Id=name,Name=name,Volume=Position(70),Hidden=hiddenApps.Contains(name)};
    applications.Add(name,n);
   }
   return n;
@@ -127,6 +129,8 @@ partial class Mixer {
    if(!endpoints.TryGetValue(d.Id,out n))endpoints.Add(d.Id,n=new Port{Id=d.Id,Output=true});
    n.Name=d.Name.Replace(" (Elgato Virtual Audio)","").Replace(" (Realtek(R) Audio)","").Replace("  )",")");
    n.Virtual=Routing.Virtual(d);n.Default=d.Id==current;
+   n.Stream=Routing.Stream(d);
+   if(n.Stream)n.Name="Stream  ·  VB-CABLE";
    try{var level=Audio.Master(d.Id);n.Volume=(int)level.Value;n.Muted=level.Muted;n.Unavailable=false;}
    catch(Exception){n.Unavailable=true;}
   }
@@ -173,7 +177,8 @@ partial class Mixer {
  void GraphInputs(){
   foreach(var meter in inputMeters.Keys)Marshal.ReleaseComObject(meter);
   inputMeters.Clear();
-  var devices=Audio.Outputs(1);
+  // The cable's recording end is for the receiver. Never loop it back into the mix.
+  var devices=Audio.Outputs(1).Where(d=>!Routing.Cable(d)).ToList();
   foreach(string id in microphones.Keys.Except(devices.Select(d=>d.Id)).ToList()){
    microphones[id].StopMeter();microphones[id].Disconnect();microphones.Remove(id);
   }
@@ -259,12 +264,14 @@ partial class Mixer {
   draft.DeviceId=device.Id;draft.DeviceName=device.Name;dirty=true;
  }
  void Connect(Port n,Port dest){
+  if(dest!=null&&dest.Stream){Run(()=>ToggleCopy(n,dest,false));return;}
   if(n.Group!=null){Run(()=>RouteGroup(n,dest));return;}
   if(!n.Input&&Same(n.Name,"System sounds")){Run(()=>ConnectSystem(n,dest));return;}
   if(SetRoute(n,dest)&&!n.Input){n.ClearCopies();RecordRoute(n,dest);}
  }
  bool SetRoute(Port n,Port dest,bool confirmed=false){
   try{
+   if(dest!=null&&dest.Stream)throw new Exception("The stream is a copy destination. Keep a separate playback output.");
    if(n.Input){
     if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return true;}
     if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
@@ -331,6 +338,9 @@ partial class Mixer {
   ClientSize=new Size(1240,Math.Max(660,Math.Min(740,Screen.FromControl(this).WorkingArea.Height-48)));
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
+  graph.ManageApps=()=>Run(ManageApps);
+  graph.StreamSetup=()=>Run(StreamSetup);
+  Run(LoadApps);
   graph.Link=Connect;graph.Change=Turn;
   graph.ChangeGain=ChangeGain;
   graph.ToggleMeter=ToggleMeter;

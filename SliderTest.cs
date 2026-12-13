@@ -58,7 +58,7 @@ partial class Mixer {
      if(Audio.Read(v).Muted||!app.Connected.Contains(id))throw new Exception("Wire restore failed");
     }finally{Audio.Write(v,before);}
     int pid=Process.GetCurrentProcess().Id;
-    var dest=m.endpoints.Values.First(x=>!x.Virtual&&x.Id!=id);
+    var dest=m.endpoints.Values.First(x=>!x.Stream&&!x.Virtual&&x.Id!=id);
     var node=m.applications[name];
     using(var policy=new AppPolicy()){
      if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))throw new Exception("Test process already pinned");

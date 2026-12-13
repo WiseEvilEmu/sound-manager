@@ -26,7 +26,7 @@ sealed partial class Patchbay {
   LayoutNodes();
   var a=app.Jack;var b=sink.Jack;
   var leftButton=System.Windows.Forms.MouseButtons.Left;
-  if(!adding)OnMouseDown(new System.Windows.Forms.MouseEventArgs(leftButton,1,AddButton.Left+5,AddButton.Top+5,0));
+  if(!sink.Stream&&!adding)OnMouseDown(new System.Windows.Forms.MouseEventArgs(leftButton,1,AddButton.Left+5,AddButton.Top+5,0));
   OnMouseDown(new System.Windows.Forms.MouseEventArgs(leftButton,1,a.X,a.Y,0));
   OnMouseUp(new System.Windows.Forms.MouseEventArgs(leftButton,1,b.X,b.Y,0));
  }
@@ -48,6 +48,11 @@ partial class Mixer {
    if(!mic.Extras.SetEquals(new[]{original})||!other.Extras.SetEquals(new[]{original}))throw new Exception("Group removal failed");
    if(!app.Routes.Contains(original))throw new Exception("Missing primary");
    m.graph.TestDrop(app,sink);
+   if(sink.Stream){
+    m.Connect(app,sink);
+    if(app.Feeds.Count!=1||app.Requested!=null||m.outputs.Any(Routing.Cable)||
+       m.microphones.Values.Any(x=>x.Name.Contains("VB-Audio Virtual Cable")))throw new Exception("Stream isolation failed");
+   }
    var copy=app.Feeds.Values.Single();
    for(int i=0;i<60&&copy.Frames<4096&&copy.Error==null;i++)Thread.Sleep(30);
    Console.WriteLine("Output "+dest.Name+" Ready "+copy.Ready+" Frames "+copy.Frames+" Error "+copy.Error);
@@ -98,7 +103,9 @@ class MirrorTest {
  [STAThread]static void Main(string[] args){
   System.Windows.Forms.Application.OleRequired();
   if(args.Length!=0){SilentSource();return;}
-  var dest=Audio.Outputs().First(x=>!Routing.Virtual(x)&&x.Id!=Audio.Current(1));
+  var devices=Audio.Outputs();
+  var dest=devices.FirstOrDefault(x=>Routing.Stream(x)&&x.Id!=Audio.Current(1))??
+   devices.First(x=>!Routing.Virtual(x)&&x.Id!=Audio.Current(1));
   var start=new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName,"source"){UseShellExecute=false,CreateNoWindow=true};
   using(var child=Process.Start(start)){
    Thread.Sleep(400);

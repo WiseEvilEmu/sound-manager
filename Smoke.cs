@@ -131,7 +131,21 @@ partial class Mixer {
   using(var m=new Mixer()){
    if(m.presets.Count!=1||m.presets[0].Name!="Speakers")throw new Exception("Delete did not persist");
    Console.WriteLine("Rename, duplicate prevention, draft isolation, deletion and final preset protection OK");
+   var names=new[]{ProcessName(" ChatGPT.exe "),ProcessName("chatgpt.EXE")};
+   m.SaveApps(names,new[]{"Discord"});
+   m.ScanSessions();
+   if(m.pinnedApps.Count!=1||!m.applications.ContainsKey("ChatGPT")||!m.applications["Discord"].Hidden||m.dirty)
+    throw new Exception("App list or preset isolation failed");
+   m.SaveApps(names,new[]{"Discord","ChatGPT"});
   }
+  using(var m=new Mixer()){
+   m.UpdateActivity();
+   if(!m.AppNode("ChatGPT").Hidden||!m.AppNode("discord").Hidden)throw new Exception("Visibility persistence failed");
+   m.SaveApps(m.pinnedApps,new string[0]);
+   if(m.AppNode("ChatGPT").Hidden||m.AppNode("Discord").Hidden||m.pinnedApps.Count!=1)throw new Exception("Restore failed");
+   Console.WriteLine("App visibility, duplicate names, rescan, restart and restore OK");
+  }
+  File.Delete(AppFile);
   File.Delete(file);
   File.Delete(file+".bak");
  }

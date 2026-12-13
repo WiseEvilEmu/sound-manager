@@ -80,7 +80,7 @@ partial class Mixer:Form {
  partial void RecallGraph(Preset preset);
  void RefreshDevices(){
   RefreshInputs();
-  outputs=Audio.Outputs().Where(x=>!x.Name.Contains("Elgato Virtual Audio")).ToList();
+  outputs=Audio.Outputs().Where(x=>!x.Name.Contains("Elgato Virtual Audio")&&!x.Name.Contains("VB-Audio Virtual Cable")).ToList();
  }
  Output CurrentOutput{get{return outputs.Find(d=>d.Id==draft.DeviceId);}}
  void LoadPreset(Preset p,bool restoreGains=true){

@@ -95,18 +95,6 @@ partial class Mixer {
   });
   levels.DropDownItems.Add(master);
   levels.DropDownItems.Add("Capture app levels",null,(s,e)=>Run(()=>{CaptureLevels();graph.Notify(status);countdown=0;}));
-  var add=new ToolStripMenuItem("Add app by name");
-  var name=new ToolStripTextBox{AccessibleName="Process name",ToolTipText="Enter a process name and press Enter"};
-  name.KeyDown+=(s,e)=>{
-   if(e.KeyCode!=Keys.Enter)return;
-   e.SuppressKeyPress=true;
-   int before=draft.Channels.Count;
-   Add(name.Text,70,false,true);
-   if(draft.Channels.Count==before){graph.Notify("Enter a new process name.");return;}
-   dirty=true;countdown=0;choices.Close();
-  };
-  add.DropDownItems.Add(name);
-  levels.DropDownItems.Add(add);
   levels.DropDownItems.Add(new ToolStripSeparator());
   foreach(var channel in draft.Channels.OrderBy(c=>c.Name)){
    var item=new ToolStripMenuItem(channel.Name.Replace("&","&&")){Checked=channel.Include};

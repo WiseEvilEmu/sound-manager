@@ -118,7 +118,8 @@ partial class Mixer {
    Caption("Sources already in another group are hidden.",22,120,466,24,9,false,f);
    var list=Place(new CheckedListBox{CheckOnClick=true,IntegralHeight=false,BorderStyle=BorderStyle.None,
      Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(34,44,57),ForeColor=Color.White,AccessibleName="Group members"},22,155,466,265,f);
-   foreach(var item in options)list.Items.Add((item.Input?"Input    ·    ":"App      ·    ")+item.Name,selected.Members.Contains(item));
+   foreach(var item in options)list.Items.Add((item.Input?"Input    ·    ":"App      ·    ")+item.Name+
+    (!item.Input&&hiddenApps.Contains(item.Id)?" (hidden)":"") ,selected.Members.Contains(item));
    var feedback=Caption("Grouping does not change playback or open microphones.",22,426,466,32,9,false,f);
    var ok=Place(new Button{Text=existing==null?"Create group":"Update group",FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(82,232,187),ForeColor=ink},348,477,140,37,f);
    var cancel=Place(new Button{Text="Cancel",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel},244,477,92,37,f);
@@ -159,6 +160,11 @@ sealed partial class Patchbay {
   if(i>=SourceRows){scrollA=i;LayoutNodes();}
  }
  public void Reflow(){LayoutNodes();}
+ public void RevealApp(Port app){
+  int i=visibleSources.FindIndex(n=>n==app);
+  if(i<0)i=visibleSources.FindIndex(n=>n.Members!=null&&n.Members.Contains(app));
+  if(i>=0&&(i<scrollA||i>=scrollA+SourceRows)){scrollA=i;LayoutNodes();}
+ }
  List<Port> Consolidate(){
   // Keep inputs above idle apps so a long preset doesn't bury the microphones.
   var all=apps.Concat(inputs).OrderBy(n=>n.Input?1:n.Routes.Count>0?0:2);
@@ -166,11 +172,11 @@ sealed partial class Patchbay {
   var hidden=new HashSet<Port>();
   foreach(var n in all)n.Child=false;
   foreach(var group in Groups){
-   if(group.Members.Count==0)continue;
+   if(group.Members.All(m=>m.Hidden))continue;
    result.Add(group);
    foreach(var member in group.Members){
     hidden.Add(member);
-    if(group.Group.Expanded){member.Child=true;result.Add(member);}
+    if(group.Group.Expanded&&!member.Hidden){member.Child=true;result.Add(member);}
    }
   }
   result.AddRange(all.Where(n=>!hidden.Contains(n)));

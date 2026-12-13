@@ -71,5 +71,8 @@ sealed class AppPolicy:IDisposable {
 }
 
 static class Routing {
- public static bool Virtual(Output d){return d.Name.Contains("Elgato Virtual Audio");}
+ public static bool Cable(Output d){return d.Name.IndexOf("VB-Audio Virtual Cable",StringComparison.OrdinalIgnoreCase)>=0;}
+ public static bool Stream(Output d){return Cable(d)&&d.Name.StartsWith("CABLE Input",StringComparison.OrdinalIgnoreCase);}
+ // Keep the driver's alternate 16-channel pin out of the stereo graph.
+ public static bool Virtual(Output d){return d.Name.Contains("Elgato Virtual Audio")||Cable(d)&&!Stream(d);}
 }
