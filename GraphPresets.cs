@@ -7,7 +7,7 @@ using System.Windows.Forms;
 partial class Mixer {
  Button picker;
  readonly ContextMenuStrip choices=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=true,Font=new Font("Segoe UI",10)};
- Button quickSave,saveCopy,applySelection;
+ Button quickSave,saveCopy,applySelection,windowsMixer;
  readonly HashSet<string> managedRoutes=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
  Button HeaderButton(string caption,int width,Action click,bool primary=false){
   var b=new Button{Text=caption,Width=width,Height=34,Cursor=Cursors.Hand,
@@ -29,15 +29,17 @@ partial class Mixer {
   quickSave=HeaderButton("Save",79,SaveGraph,true);
   saveCopy=HeaderButton("Save as…",91,SaveCopy);
   applySelection=HeaderButton("Apply",72,ApplyGraph);
+  windowsMixer=HeaderButton("Windows mixer",128,OpenWindowsMixer);
   graph.Resize+=(s,e)=>PositionPicker();
   PositionPicker();
  }
  void PositionPicker(){
-  int x=graph.Width/2-170;
+  int x=graph.Width/2-270;
   picker.SetBounds(x,18,198,34);
   quickSave.Location=new Point(x+209,18);
   saveCopy.Location=new Point(x+296,18);
   applySelection.Location=new Point(x+395,18);
+  windowsMixer.Location=new Point(graph.Width-412,18);
  }
  partial void RestoreInputGains(){
   foreach(var n in microphones.Values)RestoreGain(n,draft);

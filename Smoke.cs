@@ -66,6 +66,8 @@ partial class Mixer {
      m.Controls.Remove(m.graph);
      m.graph.CreateControl();
      if(!m.picker.Visible||!m.quickSave.Visible)throw new Exception("Preset header missing");
+     if(!m.windowsMixer.Visible||m.windowsMixer.Left<=m.applySelection.Right||m.windowsMixer.Right>=m.graph.Width-272)
+      throw new Exception("Windows mixer button overlaps header controls");
      using(var preview=new System.Drawing.Bitmap(m.graph.Width,m.graph.Height)){
       m.graph.DrawToBitmap(preview,m.graph.ClientRectangle);
       preview.Save("routing-preview.png",System.Drawing.Imaging.ImageFormat.Png);

@@ -234,11 +234,10 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   using(var b=new SolidBrush(C(38,45,57)))for(int x=16;x<Width;x+=22)for(int y=140;y<Height-52;y+=22)g.FillRectangle(b,x,y,2,2);
   using(var b=new SolidBrush(mint))for(int i=0;i<5;i++){int h=new[]{10,22,32,17,9}[i];g.FillRectangle(b,32+i*6,35-h/2,4,h);}
   T(g,"Sound Manager",title,text,76,9,215,50);
-  T(g,"/   ROUTING",mono,sub,263,9,130,52);
   int monitored=inputs.Count(n=>n.Monitor!=null||n.LiveMeter!=null);
   if(monitored>0)Chip(g,StopInputs,"Stop live inputs ("+monitored+")",true);
   else T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
-  T(g,"PRESET",mono,sub,Width/2-236,17,62,36);
+  T(g,"PRESET",mono,sub,Width/2-336,17,62,36);
   Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
   T(g,"SOURCES",bold,text,32,85,83,30);

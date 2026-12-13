@@ -343,6 +343,9 @@ partial class Mixer:Form {
   catch{Stop();throw;}
  }
  bool Discard(){return !dirty||MessageBox.Show("Discard unsaved edits?","Sound Manager",MessageBoxButtons.YesNo)==DialogResult.Yes;}
+ static void OpenWindowsMixer(){
+  System.Diagnostics.Process.Start("ms-settings:apps-volume");
+ }
  public Mixer(){
   Text="Sound Manager";Font=new Font("Segoe UI",10);BackColor=Color.White;ForeColor=ink;
   ClientSize=new Size(900,660);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
@@ -355,7 +358,7 @@ partial class Mixer:Form {
   Btn("Rename",24,425,92,RenamePreset);
   Btn("Delete",122,425,92,Remove);
   Caption("To create a preset, edit the name and choose Save. A new name saves a copy.",24,470,190,95);
-  Btn("Windows mixer",24,570,190,()=>System.Diagnostics.Process.Start("ms-settings:apps-volume"));
+  Btn("Windows mixer",24,570,190,OpenWindowsMixer);
   Caption("PRESET NAME",244,83,175,24,9,true);Place(title,244,113,175,30);
   Caption("PLAYBACK OUTPUT",432,83,300,24,9,true);Place(target,432,113,348,30);target.DropDownStyle=ComboBoxStyle.DropDownList;
   Btn("Refresh",790,108,86,RefreshDevices);
