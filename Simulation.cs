@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Windows.Forms;
 public class Level { public float Value=70; public bool Muted; }
 class Output {public string Id,Name;}
 class Volume:Level {public int Writes;}

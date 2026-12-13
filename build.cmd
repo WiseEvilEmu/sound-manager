@@ -1,3 +1,6 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /out:SoundManager.exe Audio.cs Master.cs Routing.cs Activity.cs Graph.cs AppVisibility.cs Groups.cs GraphPresets.cs Patchbay.cs Streams.cs Loopback.cs MultiOutput.cs Mixer.cs
+set "options=%*"
+if "%~1"=="" set "options=/target:winexe /out:SoundManager.exe"
+"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 %options% Audio.cs Master.cs Routing.cs Activity.cs Graph.cs AppVisibility.cs Groups.cs GraphPresets.cs Patchbay.cs Streams.cs Loopback.cs MultiOutput.cs Mixer.cs

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -39,7 +38,7 @@ sealed partial class Port {
  public HashSet<int> Processes=new HashSet<int>();
  public string Requested,IdleTarget;
  public bool Queued,ObservedDefault;
- public InputMonitor Monitor{get{return Feeds.Values.FirstOrDefault();}}
+ public bool Monitoring{get{return Feeds.Count>0;}}
  public WaveReader LiveMeter;
  public void StopMeter(){
   if(LiveMeter!=null)LiveMeter.Dispose();
@@ -104,7 +103,7 @@ partial class Mixer {
    if(n.LiveMeter==null)continue;
    try{
     float peak=n.LiveMeter.Read();
-    if(n.Monitor==null)n.InputPeak(peak);
+    if(!n.Monitoring)n.InputPeak(peak);
    }catch(Exception ex){
     n.StopMeter();graph.Notify(n.Name+" meter stopped. "+ex.Message);
    }
@@ -224,10 +223,10 @@ partial class Mixer {
   foreach(var n in applications.Values){float p;peaks.TryGetValue(n.Name,out p);n.Signal.Feed(p);}
   foreach(var item in inputMeters){
    float p=0;try{item.Key.Peak(out p);}catch(COMException){}
-   var n=microphones[item.Value];if(n.Monitor==null&&n.LiveMeter==null)n.InputPeak(p);
+   var n=microphones[item.Value];if(!n.Monitoring&&n.LiveMeter==null)n.InputPeak(p);
   }
   UpdateCopies();
-  Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":
+  Text=microphones.Values.Any(x=>x.Monitoring)?"Sound Manager  •  Input monitoring active":
    microphones.Values.Any(x=>x.LiveMeter!=null)?"Sound Manager  •  Microphone meter active":"Sound Manager";
   foreach(var group in groupNodes.Values)Summarize(group);
   if(graph.Visible){
@@ -332,8 +331,7 @@ partial class Mixer {
   }catch(Exception e){graph.Notify(e.Message);}
  }
  bool SetAppLevel(Port n,int value,bool muted,bool mute){
-   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
-   if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
+   var c=GetOrAddChannel(draft,n.Name,Gain(n.Volume),n.Muted);
    if(!mute)c.Value=Gain(value);
    c.Muted=muted;c.Include=true;dirty=true;
    if(!muted)c.Detached=false;
@@ -343,7 +341,6 @@ partial class Mixer {
    return applied;
  }
  partial void SetupGraph(){
-  FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;
   ClientSize=new Size(1240,660);MinimumSize=Size;
   ClientSize=new Size(1240,Math.Max(660,Math.Min(740,Screen.FromControl(this).WorkingArea.Height-48)));
   graph=new Patchbay{Dock=DockStyle.Fill};

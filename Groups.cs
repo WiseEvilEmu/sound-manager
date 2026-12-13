@@ -51,7 +51,7 @@ partial class Mixer {
  }
  readonly Dictionary<SourceGroup,Port> groupNodes=new Dictionary<SourceGroup,Port>();
  static bool Matches(GroupMember m,Port n){return m.Input==n.Input&&Same(m.Id,n.Id);}
- static bool Adjustable(Port n){return !n.Unavailable&&(!n.Input||n.Monitor!=null);}
+ static bool Adjustable(Port n){return !n.Unavailable&&(!n.Input||n.Monitoring);}
  void ArrangeGroups(){
   foreach(var old in groupNodes.Keys.Except(draft.Groups).ToList())groupNodes.Remove(old);
   var grouped=new List<Port>();
@@ -77,11 +77,10 @@ partial class Mixer {
  }
  static void Summarize(Port node){
   node.Signal.Level=node.Signal.Hold=0;
-  node.Routes.Clear();node.Queued=false;
+  node.Routes.Clear();
   int max=0,available=0,muted=0;
   foreach(var child in node.Members){
    node.Routes.UnionWith(child.Connected);
-   node.Queued|=child.Queued;
    node.Signal.Level=Math.Max(node.Signal.Level,child.Signal.Level);
    node.Signal.Hold=Math.Max(node.Signal.Hold,child.Signal.Hold);
    if(!Adjustable(child))continue;
@@ -202,7 +201,6 @@ sealed partial class Patchbay {
   int i=visibleSources.FindIndex(n=>n.Group==group);
   if(i>=SourceRows){scrollA=i;LayoutNodes();}
  }
- public void Reflow(){LayoutNodes();}
  public void RevealApp(Port app){
   int i=visibleSources.FindIndex(n=>n==app);
   if(i<0)i=visibleSources.FindIndex(n=>n.Members!=null&&n.Members.Contains(app));

@@ -51,7 +51,6 @@ public class Preset {
  public Level Master;
  public List<DeviceLevel> Outputs=new List<DeviceLevel>();
  public List<Channel> Channels=new List<Channel>();
- public override string ToString(){return Name;}
  public Preset Copy(){
   var p=(Preset)MemberwiseClone();
   p.InputRoutes=InputRoutes.Select(x=>x.Copy()).ToList();
@@ -68,17 +67,17 @@ partial class Mixer:Form {
  static XmlSerializer xml=new XmlSerializer(typeof(List<Preset>));
  List<Preset> presets=new List<Preset>();
  Preset selectedPreset;
- List<Output> outputs=new List<Output>();
+ List<Output> outputs;
  string status;
  Timer timer=new Timer{Interval=1500};
  Preset draft,running;
  HashSet<string> seen=new HashSet<string>();
  Color ink=Color.FromArgb(25,38,56);
  bool dirty;
- T Place<T>(T c,int x,int y,int w,int h,System.Windows.Forms.Control parent=null) where T:System.Windows.Forms.Control{
-  c.SetBounds(x,y,w,h);(parent??this).Controls.Add(c);return c;
+ T Place<T>(T c,int x,int y,int w,int h,System.Windows.Forms.Control parent) where T:System.Windows.Forms.Control{
+  c.SetBounds(x,y,w,h);parent.Controls.Add(c);return c;
  }
- Label Caption(string s,int x,int y,int w,int h,float size=10,bool bold=false,System.Windows.Forms.Control parent=null){
+ Label Caption(string s,int x,int y,int w,int h,float size,bool bold,System.Windows.Forms.Control parent){
   return Place(new Label{Text=s,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true},x,y,w,h,parent);
  }
  void Run(Action a){try{a();}catch(Exception ex){status=ex.GetBaseException().Message;MessageBox.Show(this,status,"Sound Manager");}}
@@ -101,11 +100,12 @@ partial class Mixer:Form {
   UpdatePicker();
   if(restoreGains)RestoreInputGains();
  }
- void Add(string name,float level,bool muted,bool include){
-  name=name.Trim();
-  if(name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))name=name.Substring(0,name.Length-4);
-  if(name.Length==0||draft.Channels.Any(c=>Same(c.Name,name)))return;
-  draft.Channels.Add(new Channel{Name=name,Value=level,Muted=muted,Include=include});
+ static Channel GetOrAddChannel(Preset preset,string name,float level,bool muted){
+  var channel=preset.Channels.Find(c=>Same(c.Name,name));
+  if(channel!=null)return channel;
+  channel=new Channel{Name=name,Value=level,Muted=muted};
+  preset.Channels.Add(channel);
+  return channel;
  }
  Output Selected(){
   var d=CurrentOutput;
@@ -116,8 +116,7 @@ partial class Mixer:Form {
   var levels=new Dictionary<string,Level>(StringComparer.OrdinalIgnoreCase);
   Audio.Visit(Selected().Id,(name,id,v)=>{if(!levels.ContainsKey(name))levels.Add(name,Audio.Read(v));});
   foreach(var pair in levels){
-   Add(pair.Key,pair.Value.Value,pair.Value.Muted,true);
-   var c=draft.Channels.First(x=>Same(x.Name,pair.Key));
+   var c=GetOrAddChannel(draft,pair.Key,pair.Value.Value,pair.Value.Muted);
    c.Value=pair.Value.Value;c.Muted=pair.Value.Muted;c.Include=true;
   }
   dirty=true;status="Captured "+levels.Count+" apps on the selected output. Save to keep these settings.";
@@ -295,7 +294,7 @@ partial class Mixer:Form {
     string match=label=="Speakers"?"Audioengine":"BTD 600";
     var d=outputs.FirstOrDefault(x=>x.Name.Contains(match)&&x.Name.StartsWith(label));
     draft=new Preset{Name=label,DeviceId=d==null?"":d.Id,DeviceName=d==null?match:d.Name};
-    foreach(string n in new[]{"Discord","Spotify","RuneLite","Wow","Teams","ms-teams","opera","chrome","System sounds"})Add(n,70,false,false);
+    foreach(string n in new[]{"Discord","Spotify","RuneLite","Wow","Teams","ms-teams","opera","chrome","System sounds"})GetOrAddChannel(draft,n,70,false);
     presets.Add(draft);
    }
   }
