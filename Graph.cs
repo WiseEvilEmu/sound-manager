@@ -55,6 +55,7 @@ sealed partial class Port {
 partial class Mixer {
  int selfId=System.Diagnostics.Process.GetCurrentProcess().Id;
  Patchbay graph;
+ bool inputRecallEnabled;
  readonly Dictionary<string,Port> applications=new Dictionary<string,Port>(StringComparer.OrdinalIgnoreCase);
  readonly Dictionary<string,Port> endpoints=new Dictionary<string,Port>();
  readonly Dictionary<string,Port> microphones=new Dictionary<string,Port>();
@@ -273,10 +274,10 @@ partial class Mixer {
   try{
    if(dest!=null&&dest.Stream)throw new Exception("The stream is a copy destination. Keep a separate playback output.");
    if(n.Input){
-    if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return true;}
+    if(dest==null){n.Disconnect();RememberInput(n,true);graph.Notify("Monitoring stopped for "+n.Name+". Save to keep it disconnected.");return true;}
     if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
-    if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
-    n.Disconnect();StartInput(n,dest);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
+    if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nUse headphones to avoid feedback. Saving this connection will reopen the microphone automatically on startup and preset recall.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
+    n.Disconnect();StartInput(n,dest,true);graph.Notify("Opening "+n.Name+"  /  Save to reconnect automatically.");return true;
    }
    if(Same(n.Name,"System sounds"))return false; // Never treat a shared Windows session as an app PID.
    // Paused apps can have a Windows session even without an active meter.
@@ -316,6 +317,7 @@ partial class Mixer {
    if(mute)n.Muted=!n.Muted;else n.Volume=value;
    if(n.Input){
     UpdateMonitorGain(n);
+    RememberInput(n);
     return;
    }
    SetAppLevel(n,value,n.Muted,mute);
@@ -345,13 +347,23 @@ partial class Mixer {
   graph.ChangeGain=ChangeGain;
   graph.ToggleMeter=ToggleMeter;
   graph.MeterOptions=MeterOptions;
-  Shown+=(s,e)=>StartSavedMeter();
+  Shown+=(s,e)=>Run(()=>{
+   StartSavedMeter();
+   inputRecallEnabled=draft.DeviceId==Audio.Current(1);
+   if(draft.InputRoutes.Count==0)return;
+   if(inputRecallEnabled)RefreshInputLinks();
+   else graph.Notify("No preset matches the current output. Choose a preset to restore microphone connections.");
+  });
   graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
   graph.WillMute=WillMute;
   graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
   graph.EditGroup=g=>Run(()=>EditGroup(g));
   graph.ToggleGroup=g=>Run(()=>ToggleExpanded(g));
-  graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
+  graph.StopMonitoring=()=>{inputRecallEnabled=false;};
+  graph.RefreshAudio=()=>Run(()=>{
+   RefreshDevices();graph.Notify("Devices refreshed");
+   if(inputRecallEnabled&&draft.InputRoutes.Count>0)RefreshInputLinks();
+  });
   Controls.Add(graph);
   Disposed+=(s,e)=>{
    foreach(var n in microphones.Values)n.StopMeter();

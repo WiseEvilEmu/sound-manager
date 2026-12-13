@@ -121,6 +121,9 @@ partial class Mixer {
     if(result==DialogResult.Cancel)return;
     if(result==DialogResult.Yes){Save();if(dirty)return;}
    }
+   // Close the previous preset's sends before loading a different input gain.
+   inputRecallEnabled=false;
+   foreach(var n in microphones.Values)n.Disconnect();
    LoadPreset(presets.First(p=>Same(p.Name,chosen.Name)));
   }
   ApplyGraph();
@@ -160,6 +163,12 @@ partial class Mixer {
   foreach(var n in microphones.Values)RestoreGain(n,preset);
   var devices=Audio.Outputs().Where(d=>!Routing.Virtual(d)).ToList();
   var missing=new List<string>();
+  inputRecallEnabled=true;
+  if(preset.InputRoutes.Count>0){
+   GraphInputs();
+   ScanSessions();
+  }
+  if(RestoreInputs(preset,AttachInput)>0)missing.Add("microphone connections (reconnect and click Refresh)");
   foreach(var level in preset.Outputs){
    if(level.Id==preset.DeviceId)continue;
    if(devices.Any(x=>x.Id==level.Id))Audio.Master(level.Id,(int)level.Value,level.Muted);

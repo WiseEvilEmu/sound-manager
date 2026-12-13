@@ -22,7 +22,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  public Action<Port,int> ChangeGain;
  bool adjustingGain;
  public Action<Port> ToggleMeter,MeterOptions;
- public Action RefreshAudio,ManageApps;
+ public Action RefreshAudio,ManageApps,StopMonitoring;
  readonly Rectangle appButton=new Rectangle(167,85,124,30);
  readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
  readonly Color[] palette={C(86,224,187),C(150,156,255),C(255,176,105),C(92,193,255),C(239,135,196),C(193,221,108)};
@@ -337,9 +337,10 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   ClearWire();
   if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitor!=null||i.LiveMeter!=null)){
+   StopMonitoring();
    foreach(var input in inputs.Where(i=>i.Monitor!=null))input.Disconnect();
    foreach(var input in inputs.Where(i=>i.LiveMeter!=null))ToggleMeter(input);
-   Notify("Routing meters and input monitoring stopped for this session.");return;
+   Notify("Live inputs stopped. Apply or restart to restore saved microphone connections.");return;
   }
   if(AddButton.Contains(mouse)){adding=!adding;Notify(adding?"Add output mode. Drag to add a device or remove an extra cable.":"Move mode. Drag to replace all connections.");return;}
   if(StreamButton.Contains(mouse)){StreamSetup();return;}

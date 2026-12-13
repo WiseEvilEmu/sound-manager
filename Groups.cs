@@ -125,7 +125,7 @@ partial class Mixer {
   var mics=members.Where(x=>x.Input).ToList();
   if(dest!=null&&mics.Count>0){
    string msg="Open and monitor these inputs on "+dest.Name+"?\n\n"+string.Join("\n",mics.Select(x=>x.Name))+
-    "\n\nUse headphones to avoid feedback. Choose No to route only apps or Cancel to leave the group unchanged.";
+    "\n\nUse headphones to avoid feedback. Saved connections reopen automatically. Choose No to route only apps or Cancel to leave the group unchanged.";
    var answer=MessageBox.Show(this,msg,"Group monitoring",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
    if(answer==DialogResult.Cancel)return;
    if(answer==DialogResult.No)members.RemoveAll(x=>x.Input);

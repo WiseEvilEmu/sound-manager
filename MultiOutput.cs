@@ -58,7 +58,7 @@ partial class Mixer {
   bool moving=false;
   foreach(var n in members){
    if(!n.Assigned.Contains(id))continue;
-   if(n.Input){n.StopCopy(id);continue;}
+   if(n.Input){n.StopCopy(id);RememberInput(n,false,id);continue;}
    if(!n.Routes.Contains(id)&&n.Requested!=id){
     n.StopCopy(id);StoreCopies(n);continue;
    }
@@ -81,11 +81,53 @@ partial class Mixer {
    node.Name+"   /   "+dest.Name+(moving?"   ·   Playback reassigned.":" removed.")+
    (muted>0?"   ·   Last output muted. Unmute to restore.":""));
  }
- void StartInput(Port n,Port sink){
+ // Only explicit edits change the draft. Device loss and shutdown close live
+ // streams without forgetting saved destinations.
+ void RememberInput(Port n,bool replace=false,string remove=null){
+  var route=draft.InputRoutes.Find(x=>x.Id==n.Id);
+  var ids=new HashSet<string>(n.Extras);
+  if(!replace&&route!=null)ids.UnionWith(route.Destinations);
+  if(remove!=null)ids.Remove(remove);
+  if(route!=null)draft.InputRoutes.Remove(route);
+  if(ids.Count!=0)draft.InputRoutes.Add(new InputRoute{
+   Id=n.Id,Destinations=ids.ToList(),Level=Gain(n.Volume),Muted=n.Muted
+  });
+  if(route!=null||ids.Count!=0)dirty=true;
+ }
+ void AttachInput(Port n,Port sink){
   if(n.Extras.Contains(sink.Id))return;
-  if(n.Feeds.Count==0){n.Volume=Position(3);n.Muted=false;}
-  n.Extras.Add(sink.Id);
   n.Feeds.Add(sink.Id,new InputMonitor(n.Id,sink.Id,0,MonitorGain(n)));
+  n.Extras.Add(sink.Id);
+ }
+ void StartInput(Port n,Port sink,bool replace=false){
+  if(n.Feeds.Count==0){n.Volume=Position(3);n.Muted=false;}
+  AttachInput(n,sink);
+  RememberInput(n,replace);
+ }
+ int RestoreInputs(Preset preset,Action<Port,Port> attach){
+  int missing=0;
+  foreach(var n in microphones.Values){
+   var route=preset.InputRoutes.Find(x=>x.Id==n.Id);
+   if(route==null){n.Disconnect();continue;}
+   foreach(string old in n.Extras.Except(route.Destinations).ToList())n.StopCopy(old);
+   n.Volume=Position(route.Level);n.Muted=route.Muted;
+   RestoreGain(n,preset);
+   foreach(string id in route.Destinations.Distinct()){
+    Port sink;
+    if(string.IsNullOrEmpty(id)||!endpoints.TryGetValue(id,out sink)||sink.Virtual||sink.Unavailable){
+     n.StopCopy(id);missing++;continue;
+    }
+    if(!n.Extras.Contains(id))attach(n,sink);
+   }
+  }
+  return missing+preset.InputRoutes.Where(x=>string.IsNullOrEmpty(x.Id)||!microphones.ContainsKey(x.Id)).Sum(x=>x.Destinations.Count);
+ }
+ void RefreshInputLinks(){
+  ScanSessions();
+  int missing=RestoreInputs(draft,AttachInput);
+  ArrangeGroups();
+  if(missing>0)graph.Notify("Some saved input connections are unavailable. Reconnect the devices and click Refresh.");
+  else if(draft.InputRoutes.Count>0)graph.Notify("Restored microphone connections for "+draft.Name+".");
  }
  void StoreCopies(Port n){
   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
@@ -132,7 +174,7 @@ partial class Mixer {
   var opening=members.Where(n=>n.Input&&!n.Extras.Contains(dest.Id)).ToList();
   if(!remove&&opening.Count!=0){
    string msg=(dest.Stream?"Send these inputs to apps listening to CABLE Output?":"Monitor these inputs on "+dest.Name+" as well?")+"\n\n"+string.Join("\n",opening.Select(n=>n.Name))+
-    "\n\nExisting monitor levels are shared across devices.";
+    "\n\nExisting monitor levels are shared across devices. Saved connections reopen automatically on startup and preset recall.";
    if(MessageBox.Show(this,msg,"Add monitor output",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
   }
   int changed=0;
@@ -140,6 +182,7 @@ partial class Mixer {
    if(remove){
     if(!n.Extras.Contains(dest.Id))continue;
     n.StopCopy(dest.Id);
+    if(n.Input)RememberInput(n,false,dest.Id);
    }else{
     if(n.Detached&&!dest.Stream){
      if(SetRoute(n,dest)){RecordRoute(n,dest);changed++;}

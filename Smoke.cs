@@ -88,6 +88,8 @@ partial class Mixer {
       Math.Abs(m.MonitorGain(input)/original-1.99526)>0.001)throw new Exception("Gain mismatch");
    input.Muted=true;
    if(m.MonitorGain(input)!=0||input.Monitor!=null||input.LiveMeter!=null)throw new Exception("Unexpected audio");
+   input.Extras.UnionWith(new[]{"test-headphones","test-stream"});
+   m.RememberInput(input,true);
    m.Save("Test");
    if(m.dirty||m.choices.Items.OfType<ToolStripMenuItem>().Count(x=>x.Checked)!=1||m.picker.Text!=m.selectedPreset.ToString())throw new Exception("Header save failed");
   }
@@ -103,6 +105,30 @@ partial class Mixer {
    if(m.presets[2].Channels[0].Value!=0.01f||m.Position(m.presets[2].Channels[1].Value)!=50)throw new Exception("Saved gain changed");
    m.LoadPreset(m.presets[2]);
    var input=new Port{Id="test-mic",Input=true};
+   m.microphones.Add(input.Id,input);
+   var headphones=new Port{Id="test-headphones",Output=true};
+   var stream=new Port{Id="test-stream",Output=true,Stream=true};
+   m.endpoints.Add(headphones.Id,headphones);
+   int opens=0;
+   Action<Port,Port> attach=(mic,sink)=>{
+    if(mic!=input||!mic.Muted||mic.Volume!=50||mic.GainDb!=6||m.MonitorGain(mic)!=0)throw new Exception("Input opened with wrong level");
+    mic.Extras.Add(sink.Id);opens++;
+   };
+   if(m.RestoreInputs(m.draft,attach)!=1||!input.Extras.SetEquals(new[]{headphones.Id}))throw new Exception("Missing output redirected");
+   m.endpoints.Add(stream.Id,stream);
+   if(m.RestoreInputs(m.draft,attach)!=0||m.RestoreInputs(m.draft,attach)!=0||opens!=2||input.Extras.Count!=2)throw new Exception("Input retry or duplicate");
+   m.RemoveWire(input,stream);
+   if(m.draft.InputRoutes.Single().Destinations.Single()!=headphones.Id||m.presets[2].InputRoutes.Single().Destinations.Count!=2)
+    throw new Exception("Input deletion leaked");
+   m.Connect(input,null);
+   if(m.draft.InputRoutes.Count!=0||input.Extras.Count!=0)throw new Exception("Disconnect retained wires");
+   m.LoadPreset(m.presets[2]);
+   m.RestoreInputs(m.draft,attach);
+   m.RestoreInputs(m.presets[0],attach);
+   if(input.Extras.Count!=0||opens!=4)throw new Exception("Input links leaked across presets");
+   m.microphones.Remove(input.Id);
+   if(m.RestoreInputs(m.draft,attach)!=2||opens!=4)throw new Exception("Missing mic redirected");
+   Console.WriteLine("Input restart, mute, gain, Stream, missing devices, removal and preset isolation OK");
    m.RestoreGain(input,m.draft);
    if(input.GainDb!=6||m.microphones.Values.Any(n=>n.GainDb!=0))throw new Exception("Gain recall failed");
    m.ChangeGain(input,0);
