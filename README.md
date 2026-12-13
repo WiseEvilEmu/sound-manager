@@ -2,6 +2,15 @@
 
 Run SoundManager.exe on Windows. Wave Link is not required.
 
+## Groups
+
+Click **+ Group** beside Apps and Inputs. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear in both tabs. To add a closed app that is missing from the list, add its process name in Preset mixer first.
+
+- Click a group name to expand or collapse it. Use **Edit** to rename it, change membership or ungroup. Ungrouping leaves playback and routing intact.
+- The group knob shows the highest member knob position and scales the other members proportionally. The meter shows the strongest member peak. Group mute remembers which members were already muted. Expand the group to adjust individual levels and connections.
+- Drag the group connector to route members to one output. Right-click it to reset app assignments and disconnect input monitors. System sounds follow the Windows default. Disconnected inputs are skipped. Multiple solid cables mean members are using different outputs.
+- Grouping by itself never opens a microphone. When routing a group with inputs, confirm monitoring, choose No to route only apps, or cancel. Only currently monitored inputs respond to the group knob and mute. This controls the monitor feed, not the microphone sent to calls or recordings.
+
 ## Quick presets
 
 Choose a preset from the top dropdown to load it and switch playback immediately. Save writes your edits to the selected preset. Save as creates a named copy. Apply recalls the current draft without saving. An asterisk marks unsaved changes. When switching with edits, choose whether to save, discard or cancel. Live audio changes can persist even when the draft is discarded.

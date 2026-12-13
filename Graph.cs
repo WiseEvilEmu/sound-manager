@@ -18,6 +18,9 @@ sealed class Signal {
 }
 sealed class Port {
  public string Id,Name;
+ public SourceGroup Group;
+ public List<Port> Members;
+ public bool Child;
  public bool Input,Output,Muted,Virtual,Default,Unavailable;
  public int Volume;
  public Rectangle Box;
@@ -104,7 +107,7 @@ partial class Mixer {
    if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
    if(n.Routes.Count==0&&!n.Queued&&n.Requested==null&&!draft.Channels.Any(c=>Same(c.Name,n.Id)))applications.Remove(n.Id);
   }
-  graph.Arrange(applications.Values,microphones.Values,endpoints.Values);
+  ArrangeGroups();
  }
  void GraphTick(Dictionary<string,float> peaks){
   if(graph==null)return;
@@ -121,6 +124,7 @@ partial class Mixer {
    if(n.Monitor.Ready){n.Routes.Add(n.Requested);n.Signal.Feed(Math.Max(n.Monitor.Left,n.Monitor.Right));}
   }
   Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":"Sound Manager";
+  foreach(var group in groupNodes.Values)Summarize(group);
   if(graph.Visible){
    string caption=dirty?"Save *":"Save";
    if(quickSave.Text!=caption)quickSave.Text=caption;
@@ -128,14 +132,15 @@ partial class Mixer {
   }
  }
  void Connect(Port n,Port dest){
+  if(n.Group!=null){RouteGroup(n,dest);return;}
   if(SetRoute(n,dest)&&!n.Input)RecordRoute(n,dest);
  }
- bool SetRoute(Port n,Port dest){
+ bool SetRoute(Port n,Port dest,bool confirmed=false){
   try{
    if(n.Input){
     if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return true;}
     if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
-    if(MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
+    if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
     n.Disconnect();n.Volume=Position(3);n.Muted=false;n.Requested=dest.Id;
     n.Monitor=new InputMonitor(n.Id,dest.Id);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
    }
@@ -151,6 +156,7 @@ partial class Mixer {
   }catch(Exception ex){n.Requested=null;n.Queued=false;graph.Notify("Connection failed. "+ex.Message);return false;}
  }
  void Turn(Port n,int value,bool mute){
+  if(n.Group!=null){ChangeGroup(n,value,mute);return;}
   try{
    if(n.Output){
     var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
@@ -176,6 +182,8 @@ partial class Mixer {
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
   graph.Link=Connect;graph.Change=Turn;
+  graph.EditGroup=g=>Run(()=>EditGroup(g));
+  graph.ToggleGroup=g=>{g.Expanded=!g.Expanded;dirty=true;graph.Reflow();};
   graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
   graph.Editor=()=>{DrawRows();graph.Visible=false;};
   Btn("Routing",348,19,120,()=>{graph.Visible=true;graph.BringToFront();graph.Focus();countdown=0;},true);

@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+partial class Mixer {
+ readonly Dictionary<SourceGroup,Port> groupNodes=new Dictionary<SourceGroup,Port>();
+ static bool Matches(GroupMember m,Port n){return m.Input==n.Input&&Same(m.Id,n.Id);}
+ static bool Adjustable(Port n){return !n.Unavailable&&(!n.Input||n.Monitor!=null);}
+ void ArrangeGroups(){
+  foreach(var old in groupNodes.Keys.Except(draft.Groups).ToList())groupNodes.Remove(old);
+  var grouped=new List<Port>();
+  foreach(var group in draft.Groups){
+   Port node;
+   if(!groupNodes.TryGetValue(group,out node)){
+    node=new Port{Group=group,Name=group.Name,Id=group.Name};
+    groupNodes.Add(group,node);
+   }
+   node.Members=new List<Port>();
+   foreach(var member in group.Members){
+    Port child;
+    if(!member.Input)child=AppNode(member.Id);
+    else if(!microphones.TryGetValue(member.Id,out child))
+     child=new Port{Id=member.Id,Name=member.Name,Input=true,Unavailable=true};
+    node.Members.Add(child);
+   }
+   Summarize(node);
+   grouped.Add(node);
+  }
+  graph.Groups=grouped;
+  graph.Arrange(applications.Values,microphones.Values,endpoints.Values);
+ }
+ static void Summarize(Port node){
+  node.Signal.Level=node.Signal.Hold=0;
+  node.Routes.Clear();node.Queued=false;
+  int max=0,available=0,muted=0;
+  foreach(var child in node.Members){
+   node.Routes.UnionWith(child.Routes);
+   node.Queued|=child.Queued;
+   node.Signal.Level=Math.Max(node.Signal.Level,child.Signal.Level);
+   node.Signal.Hold=Math.Max(node.Signal.Hold,child.Signal.Hold);
+   if(!Adjustable(child))continue;
+   available++;if(child.Muted)muted++;
+   max=Math.Max(max,child.Volume);
+  }
+  node.Volume=max;node.Muted=available>0&&muted==available;
+ }
+ // Anchor ratios to the last individual mix, not successive rounded knob values.
+ static void ScaleGroup(Port node,int value,bool mute,Action<Port,int,bool> write){
+  var members=node.Members.Where(Adjustable).ToList();
+  if(members.Count==0)return;
+  int max=members.Max(p=>p.Volume);
+  bool restore=members.All(p=>p.Muted);
+  bool haveMask=members.Any(p=>node.Group.Members.First(m=>Matches(m,p)).RestoreSound);
+  bool reset=max>0&&members.Any(p=>{
+   var item=node.Group.Members.First(m=>Matches(m,p));
+   return (int)Math.Round(max*item.Weight)!=p.Volume;
+  });
+  foreach(var p in members){
+   var item=node.Group.Members.First(m=>Matches(m,p));
+   if(mute){
+    if(!restore)item.RestoreSound=!p.Muted;
+    if(restore?(!haveMask||item.RestoreSound):!p.Muted)write(p,p.Volume,true);
+    if(restore)item.RestoreSound=false;
+   }else{
+    if(reset)item.Weight=p.Volume/(float)max;
+    int next=(int)Math.Round(value*item.Weight);
+    if(next!=p.Volume)write(p,next,false);
+   }
+  }
+  Summarize(node);
+ }
+ void ChangeGroup(Port node,int value,bool mute){
+  if(!node.Members.Any(Adjustable)){graph.Notify("Connect an input to control its monitor level.");return;}
+  ScaleGroup(node,value,mute,Turn);
+  graph.Notify(node.Name+"   /   "+node.Members.Count(Adjustable)+" linked levels. Inactive microphone monitors stay off.");
+ }
+ void RouteGroup(Port node,Port dest){
+  var members=node.Members.Where(x=>!x.Unavailable&&!Same(x.Name,"System sounds")).ToList();
+  var mics=members.Where(x=>x.Input).ToList();
+  if(dest!=null&&mics.Count>0){
+   string msg="Open and monitor these inputs on "+dest.Name+"?\n\n"+string.Join("\n",mics.Select(x=>x.Name))+
+    "\n\nUse headphones to avoid feedback. Choose No to route only apps or Cancel to leave the group unchanged.";
+   var answer=MessageBox.Show(this,msg,"Group monitoring",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
+   if(answer==DialogResult.Cancel)return;
+   if(answer==DialogResult.No)members.RemoveAll(x=>x.Input);
+  }
+  var failed=new List<string>();
+  foreach(var p in members){
+   if(!SetRoute(p,dest,true)){failed.Add(p.Name);continue;}
+   if(!p.Input)RecordRoute(p,dest);
+  }
+  Summarize(node);
+  int skipped=node.Members.Count-members.Count;
+  graph.Notify(node.Name+"   /   "+(members.Count-failed.Count)+(dest==null?" reset":" assigned to "+dest.Name)+
+   (skipped>0?"   ·   "+skipped+" skipped":"")+(failed.Count>0?"   ·   Failed: "+string.Join(", ",failed):""));
+ }
+ void EditGroup(SourceGroup existing){
+  var selected=existing==null?new SourceGroup():existing.Copy();
+  var other=draft.Groups.Where(g=>g!=existing).SelectMany(g=>g.Members).ToList();
+  var options=applications.Values.Concat(microphones.Values).Where(p=>!other.Any(m=>Matches(m,p)))
+   .OrderBy(p=>p.Input).ThenBy(p=>p.Name).Select(p=>selected.Members.FirstOrDefault(m=>Matches(m,p))??
+     new GroupMember{Id=p.Id,Name=p.Name,Input=p.Input}).ToList();
+  options.AddRange(selected.Members.Except(options).ToList());
+  using(var f=new Form{Text=existing==null?"Create group":"Edit group",StartPosition=FormStartPosition.CenterParent,
+    ClientSize=new Size(510,535),FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,
+    Font=Font,BackColor=Color.FromArgb(21,27,36),ForeColor=Color.White}){
+   Caption("Group name",22,16,456,26,10,true,f);
+   var name=Place(new TextBox{Text=selected.Name,MaxLength=40,AccessibleName="Group name"},22,49,466,30,f);
+   Caption("Choose apps and inputs",22,91,466,26,11,true,f);
+   Caption("Sources already in another group are hidden.",22,120,466,24,9,false,f);
+   var list=Place(new CheckedListBox{CheckOnClick=true,IntegralHeight=false,BorderStyle=BorderStyle.None,
+     Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(34,44,57),ForeColor=Color.White,AccessibleName="Group members"},22,155,466,265,f);
+   foreach(var item in options)list.Items.Add((item.Input?"Input    ·    ":"App      ·    ")+item.Name,selected.Members.Contains(item));
+   var feedback=Caption("Grouping does not change playback or open microphones.",22,426,466,32,9,false,f);
+   var ok=Place(new Button{Text=existing==null?"Create group":"Update group",FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(82,232,187),ForeColor=ink},348,477,140,37,f);
+   var cancel=Place(new Button{Text="Cancel",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel},244,477,92,37,f);
+   if(existing!=null)Place(new Button{Text="Ungroup",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.No},22,477,108,37,f);
+   f.AcceptButton=ok;f.CancelButton=cancel;
+   ok.Click+=(s,e)=>{
+    selected.Name=name.Text.Trim();feedback.ForeColor=Color.Orange;
+    if(selected.Name.Length==0||draft.Groups.Any(g=>g!=existing&&Same(g.Name,selected.Name))){
+     feedback.Text="Give this group a unique name.";return;
+    }
+    if(list.CheckedIndices.Count<2){feedback.Text="Choose at least two sources.";return;}
+    selected.Members=list.CheckedIndices.Cast<int>().Select(i=>options[i]).ToList();
+    f.DialogResult=DialogResult.OK;
+   };
+   var result=f.ShowDialog(this);
+   if(result==DialogResult.No)draft.Groups.Remove(existing);
+   else if(result==DialogResult.OK){
+    if(existing!=null)draft.Groups[draft.Groups.IndexOf(existing)]=selected;
+    else draft.Groups.Insert(0,selected);
+    foreach(var item in selected.Members.Where(x=>!x.Input)){
+     var source=AppNode(item.Id);Add(source.Name,Gain(source.Volume),source.Muted,false);
+    }
+   }else return;
+   dirty=true;ArrangeGroups();graph.ShowGroup(result==DialogResult.OK?selected:null);
+   graph.Notify("Group layout updated. Save to keep it in "+draft.Name+".");
+  }
+ }
+}
+
+sealed partial class Patchbay {
+ public List<Port> Groups=new List<Port>();
+ public Action<SourceGroup> EditGroup,ToggleGroup;
+ readonly Rectangle groupButton=new Rectangle(270,85,110,30);
+ List<Port> visibleSources=new List<Port>();
+ public void ShowGroup(SourceGroup group){
+  if(group!=null)showInputs=group.Members.All(x=>x.Input);
+  scrollA=0;LayoutNodes();
+  int i=visibleSources.FindIndex(n=>n.Group==group);
+  if(i>=Rows){scrollA=i;LayoutNodes();}
+ }
+ public void Reflow(){LayoutNodes();}
+ List<Port> Consolidate(){
+  var all=showInputs?inputs:apps;
+  var result=new List<Port>();
+  var hidden=new HashSet<Port>();
+  foreach(var n in all)n.Child=false;
+  foreach(var group in Groups){
+   if(!group.Members.Any(n=>n.Input==showInputs))continue;
+   result.Add(group);
+   foreach(var member in group.Members){
+    hidden.Add(member);
+    if(group.Group.Expanded){member.Child=true;result.Add(member);}
+   }
+  }
+  result.AddRange(all.Where(n=>!hidden.Contains(n)));
+  return result;
+ }
+ static Rectangle EditButton(Port n){return new Rectangle(n.Box.Left+164,n.Box.Top+9,43,24);}
+ void GroupTitle(Graphics g,Port n){
+  var r=n.Box;
+  T(g,(n.Group.Expanded?"▼  ":"▶  ")+n.Name,bold,mint,r.X+15,r.Y+5,117,30);
+  T(g,n.Members.Count.ToString(),mono,sub,r.X+133,r.Y+5,28,30,true);
+  Chip(g,EditButton(n),"Edit",false);
+ }
+}

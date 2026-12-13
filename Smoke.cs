@@ -12,6 +12,7 @@ partial class Mixer {
  }
  [STAThread]public static void Smoke(){
   Application.EnableVisualStyles();
+  CheckGroups();
   using(var view=new TraceView{Size=new System.Drawing.Size(240,40)})
   using(var bitmap=new System.Drawing.Bitmap(240,40)){
    for(int i=0;i<120;i++)view.Push(-0.25f,0.81f);
@@ -38,6 +39,9 @@ partial class Mixer {
      foreach(var pair in m.routes)if(Moving(pair.Value))Console.WriteLine("Signal drawn: "+pair.Value.Parent.Controls[0].Text);
     }
     if(p==m.presets[0]&&Environment.GetEnvironmentVariable("SOUND_PREVIEW")=="1"){
+     var sample=new SourceGroup{Name="Entertainment"};
+     foreach(string appName in new[]{"Spotify","opera","chrome"})sample.Members.Add(new GroupMember{Id=appName,Name=appName});
+     m.draft.Groups.Add(sample);m.ArrangeGroups();
      m.PerformLayout();
      // Create native child handles when painting the hidden test window.
      m.Controls.Remove(m.graph);
@@ -60,6 +64,10 @@ partial class Mixer {
    var fake=m.AppNode("IdleTestApp");
    m.Connect(fake,m.endpoints[m.presets[0].DeviceId]);
    m.RememberOutput(m.endpoints[m.presets[0].DeviceId],new Level{Value=19,Muted=true});
+   var savedGroup=new SourceGroup{Name="Studio",Expanded=true};
+   savedGroup.Members.Add(new GroupMember{Id="IdleTestApp",Name="IdleTestApp"});
+   savedGroup.Members.Add(new GroupMember{Id="missing-input",Name="Offline input",Input=true});
+   m.draft.Groups.Add(savedGroup);
    m.SaveGraph();
    if(m.dirty||m.choices.Items.Count!=3||m.picker.Text!=m.library.SelectedItem.ToString())throw new Exception("Header save failed");
   }
@@ -68,6 +76,9 @@ partial class Mixer {
    if(m.presets[2].Channels[0].Value!=0.01f||m.Position(m.presets[2].Channels[1].Value)!=50)throw new Exception("Saved gain changed");
    m.LoadPreset(m.presets[2]);
    if(m.picker.Text!="Test"||m.draft.Outputs[0].Value!=19||!m.draft.Outputs[0].Muted||m.draft.Channels.Find(x=>x.Name=="IdleTestApp").RouteId!=m.presets[0].DeviceId)throw new Exception("Graph preset roundtrip failed");
+   if(!m.draft.Groups.Single().Expanded||m.draft.Groups.Single().Members.Count!=2)throw new Exception("Group persistence failed");
+   m.draft.Groups[0].Members.Clear();
+   if(m.presets[2].Groups[0].Members.Count!=2)throw new Exception("Group copy not isolated");
    m.draft.Outputs[0].Value=41;
    if(m.presets[2].Outputs[0].Value!=19)throw new Exception("Draft leaked into saved settings");
    Console.WriteLine("Header save, picker, app routes, output levels and isolated drafts OK");

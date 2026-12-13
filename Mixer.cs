@@ -13,7 +13,23 @@ public class Channel:Level {
  public string RouteId;
 }
 public class DeviceLevel:Level {public string Id;}
+public class GroupMember {
+ public string Id,Name;
+ public bool Input;
+ public float Weight=1;
+ public bool RestoreSound;
+ public GroupMember Copy(){return (GroupMember)MemberwiseClone();}
+}
+public class SourceGroup {
+ public string Name;
+ public bool Expanded;
+ public List<GroupMember> Members=new List<GroupMember>();
+ public SourceGroup Copy(){
+  return new SourceGroup{Name=Name,Expanded=Expanded,Members=Members.Select(m=>m.Copy()).ToList()};
+ }
+}
 public class Preset {
+ public List<SourceGroup> Groups=new List<SourceGroup>();
  public string Name,DeviceId,DeviceName;
  public Level Master;
  public List<DeviceLevel> Outputs=new List<DeviceLevel>();
@@ -22,6 +38,7 @@ public class Preset {
  public Preset Copy(){
   var p=(Preset)MemberwiseClone();
   if(Master!=null)p.Master=new Level{Value=Master.Value,Muted=Master.Muted};
+  p.Groups=Groups.Select(g=>g.Copy()).ToList();
   p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
   p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
   return p;

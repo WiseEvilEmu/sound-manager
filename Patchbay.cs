@@ -42,7 +42,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  const int top=126,step=95,w=370;
  int Rows{get{return Math.Max(1,(Height-163)/step);}}
  void LayoutNodes(){
-  var all=showInputs?inputs:apps;
+  var all=visibleSources=Consolidate();
   var sinks=outputs;
   scrollA=Math.Max(0,Math.Min(scrollA,all.Count-Rows));scrollB=Math.Max(0,Math.Min(scrollB,sinks.Count-Rows));
   left=all.Skip(scrollA).Take(Rows).ToList();right=sinks.Skip(scrollB).Take(Rows).ToList();
@@ -100,7 +100,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  void Node(Graphics g,Port n){
   var r=n.Box;int x=r.Left,y=r.Top;
   bool hit=n==hover||n==turn||n==cable;
-  Box(g,r,hit?C(35,46,59):card,hit?n.Color:line,12);
+  Box(g,r,n.Group!=null?C(22,48,50):hit?C(35,46,59):card,n.Group!=null?C(48,120,109):hit?n.Color:line,12);
   string name=n.Name.Replace("Headphones (2- Elgato Wave:3)","Wave:3 headphones")
    .Replace("Speakers (Audioengine 2+)","Audioengine 2+")
    .Replace("Headphones (BTD 600)","BTD 600 headphones")
@@ -108,13 +108,15 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(n.Virtual)name="Virtual  /  "+name;
   if(n.Output&&n.Default)name="★  "+name;
   if(n.Input&&n.Monitor!=null)name="●  "+name;
-  T(g,name,bold,n.Default?mint:text,x+17,y+6,193,29);
-  bool idle=!n.Output&&!n.Input&&n.Routes.Count==0;
+  if(n.Group!=null)GroupTitle(g,n);
+  else T(g,(n.Child?"└  ":"")+name,bold,n.Default?mint:text,x+17,y+6,193,29);
+  bool idle=n.Group==null&&!n.Output&&!n.Input&&n.Routes.Count==0;
   string tag=n.Muted?"Muted":n.Input&&n.Monitor==null?"Off":"Mute";
   var m=Mute(n);
   Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
   T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
-  if(idle)T(g,n.Queued?"Waiting for playback":"Idle",mono,sub,x+17,y+37,250,32);
+  if(n.Unavailable)T(g,"Disconnected",mono,sub,x+17,y+37,250,32);
+  else if(idle)T(g,n.Queued?"Waiting for playback":"Idle",mono,sub,x+17,y+37,250,32);
   else Meter(g,n);
   Knob(g,n);
   var j=n.Jack;
@@ -151,8 +153,10 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
   Chip(g,AppsButton,"Apps   "+apps.Count,!showInputs);Chip(g,InputsButton,"Inputs   "+inputs.Count,showInputs);
+  Chip(g,groupButton,"+  Group",false);
   T(g,"OUTPUTS",bold,text,Width-402,85,160,30);
   foreach(var n in left){
+   if(n.Group!=null&&n.Group.Expanded)continue;
    foreach(string id in n.Routes){
     var dest=right.Find(d=>d.Id==id);
     if(dest!=null){
@@ -164,17 +168,18 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
      if(d!=null)T(g,"→ "+d.Name,small,n.Color,n.Jack.X+18,n.Jack.Y-12,Width-855,24);
     }
    }
-   if(n.Requested!=null&&!n.Routes.Contains(n.Requested)){
-    var dest=right.Find(d=>d.Id==n.Requested);
+   var requests=n.Members??new List<Port>{n};
+   foreach(var pending in requests.Where(m=>m.Requested!=null&&!m.Routes.Contains(m.Requested)).Select(m=>m.Requested).Distinct()){
+    var dest=right.Find(d=>d.Id==pending);
     if(dest!=null)Wire(g,n.Jack,dest.Jack,amber,true,false);
    }
   }
   if(cable!=null)Wire(g,cable.Jack,mouse,cable.Color,false,true);
   foreach(var n in left.Concat(right))Node(g,n);
   if(left.Count==0)T(g,"No sources available",small,sub,32,top,w,45,true);
-  int count=showInputs?inputs.Count:apps.Count;
+  int count=visibleSources.Count;
   int total=outputs.Count;
-  if(count>Rows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+"  ↕",mono,sub,280,85,125,30,true);
+  if(count>Rows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+"  ↕",mono,sub,383,85,111,30,true);
   if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-151,85,108,30,true);
   string hint="Drag a source jack to an output   ·   Right-click to reset   ·   Scroll a column for more   ·   ★ Windows default";
   if(hover!=null){
@@ -182,6 +187,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(hover.Output)hint+="   ·   "+string.Join(", ",apps.Concat(inputs).Where(n=>n.Routes.Contains(hover.Id)).Select(n=>n.Name));
    if(hover.Requested!=null&&!hover.Routes.Contains(hover.Requested))hint+="   ·   Waiting for "+outputs.Where(d=>d.Id==hover.Requested).Select(d=>d.Name).FirstOrDefault();
   }
+  if(hover!=null&&hover.Group!=null)hint=hover.Name+"   /   "+string.Join(", ",hover.Members.Select(p=>p.Name))+"   ·   Click the name to expand or collapse";
   if(hover!=null&&Dial(hover).Contains(mouse))hint="Drag up or down to adjust volume. Hold Shift for fine control.";
   T(g,DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
   T(g,"●  Active",small,mint,Width-273,Height-43,95,42);
@@ -198,12 +204,17 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    foreach(var input in inputs.Where(i=>i.Monitor!=null))input.Disconnect();
    Notify("All input monitoring stopped.");return;
   }
+  if(groupButton.Contains(mouse)){EditGroup(null);return;}
   if(Presets.Contains(mouse)){Editor();return;}
   if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
   if(AppsButton.Contains(mouse)||InputsButton.Contains(mouse)){
    showInputs=InputsButton.Contains(mouse);scrollA=scrollB=0;LayoutNodes();return;
   }
   if(n==null)return;
+  if(n.Group!=null){
+   if(EditButton(n).Contains(mouse)){EditGroup(n.Group);return;}
+   if(mouse.X<n.Box.Left+162&&mouse.Y<n.Box.Top+38){ToggleGroup(n.Group);return;}
+  }
   if(n.Unavailable){Notify("This output is unavailable. Try Refresh.");return;}
   if(Mute(n).Contains(mouse)||Rectangle.Inflate(Dial(n),4,8).Contains(mouse)){
    if(n.Input&&n.Monitor==null){Notify("Connect an input before changing its monitor level.");return;}
