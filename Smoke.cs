@@ -82,7 +82,7 @@ partial class Mixer {
    input.Muted=true;
    if(m.MonitorGain(input)!=0||input.Monitor!=null||input.LiveMeter!=null)throw new Exception("Unexpected audio");
    m.SaveGraph();
-   if(m.dirty||m.choices.Items.Count!=3||m.picker.Text!=m.library.SelectedItem.ToString())throw new Exception("Header save failed");
+   if(m.dirty||m.choices.Items.Count!=6||m.picker.Text!=m.library.SelectedItem.ToString())throw new Exception("Header save failed");
   }
   using(var m=new Mixer()){
    if(m.presets[2].Master==null||m.presets[0].Master!=null||m.presets.Count!=3||m.presets[2].Name!="Test"||!m.presets[2].Channels.Exists(x=>x.Include))throw new Exception("Roundtrip failed");
@@ -103,8 +103,30 @@ partial class Mixer {
    if(m.presets[2].Outputs[0].Value!=19)throw new Exception("Draft leaked into saved settings");
    Console.WriteLine("Header save, picker, app routes, output levels and isolated drafts OK");
    Console.WriteLine("Fractional and whole-number preset roundtrip OK");
+   m.running=m.presets[2].Copy();
+   if(m.NameAvailable("SPEAKERS",m.presets[2])||m.NameAvailable("",m.presets[2]))throw new Exception("Name validation failed");
+   m.RenameSelected("  Studio & Games  ");
+   if(m.presets.Count!=3||m.running.Name!="Studio & Games"||m.picker.Text!=m.running.Name||
+      m.title.Text!=m.running.Name||m.library.SelectedItem!=m.presets[2]||!m.dirty||
+      m.draft.Outputs[0].Value!=41||m.presets[2].Outputs[0].Value!=19)throw new Exception("Rename changed draft or saved edits");
+  }
+  using(var m=new Mixer()){
+   if(m.presets[2].Name!="Studio & Games"||m.presets[2].InputGains.Single().Db!=6)throw new Exception("Rename did not persist");
+   m.LoadPreset(m.presets[2]);
+   m.running=m.presets[2].Copy();
+   var mic=new Port{Id="synthetic",Input=true};mic.SetGain(7);m.microphones.Add(mic.Id,mic);
+   m.DeleteSelected();
+   if(m.running!=null||m.presets.Count!=2||m.picker.Text!=m.presets[1].Name||mic.GainDb!=7)throw new Exception("Delete changed playback or selection");
+   m.running=m.presets[0].Copy();
+   m.DeleteSelected();
+   if(m.running==null||m.choices.Items[m.choices.Items.Count-1].Enabled)throw new Exception("Last preset protection failed");
+  }
+  using(var m=new Mixer()){
+   if(m.presets.Count!=1||m.presets[0].Name!="Speakers")throw new Exception("Delete did not persist");
+   Console.WriteLine("Rename, duplicate prevention, draft isolation, deletion and final preset protection OK");
   }
   File.Delete(file);
+  File.Delete(file+".bak");
  }
 }
 class Test {

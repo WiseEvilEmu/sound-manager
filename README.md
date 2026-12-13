@@ -27,6 +27,8 @@ Click **+ Group** beside the source counts. Name the group, check two or more so
 
 Choose a preset from the top dropdown to load it and switch playback immediately. Save writes your edits to the selected preset. Save as creates a named copy. Apply recalls the current draft without saving. An asterisk marks unsaved changes. When switching with edits, choose whether to save, discard or cancel. Live audio changes can persist even when the draft is discarded.
 
+Use **Rename preset…** or **Delete preset…** at the bottom of the dropdown for the checked preset. Rename saves the new name immediately and keeps mix edits unsaved. Delete asks for confirmation, discards the selected draft and leaves playback in place. Deleting the active preset stops automatic adjustments for new sessions. The last preset cannot be deleted. Both actions are also available in Preset mixer.
+
 The graph saves app connections you explicitly drag, per-app volume and mute edits, and output knobs you adjust. Other live Windows routes are not captured automatically. Switching away from a managed route during a session returns the app to Windows default unless the next preset specifies a destination. Idle apps wait for playback. Input monitoring remains session-only. Open Preset mixer to change the main playback device, manage the app list or delete a preset.
 
 ## Routing view

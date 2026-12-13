@@ -83,6 +83,8 @@ partial class Mixer:Form {
  partial void SetupActivity();
  partial void SetupGraph();
  partial void UpdatePicker();
+ partial void RestoreInputGains();
+ partial void PresetNotice(string message);
  partial void RecallGraph(Preset preset);
  void RefreshDevices(){
   RefreshInputs();
@@ -97,10 +99,11 @@ partial class Mixer:Form {
   target.SelectedItem=target.Items.Cast<Output>().FirstOrDefault(d=>draft!=null&&d.Id==draft.DeviceId);
   ReadMaster();ResetMasterMeter();
  }
- void LoadPreset(Preset p){
+ void LoadPreset(Preset p,bool restoreGains=true){
   loading=true;
   try{
    draft=p.Copy();library.SelectedItem=p;title.Text=p.Name;SelectDevice();DrawRows();dirty=false;UpdatePicker();
+   if(restoreGains)RestoreInputGains();
    status.Text=target.SelectedIndex<0?"Unavailable: "+p.DeviceName+". Choose a connected output.":"Volume and mute are live. Apply switches outputs and recalls checked app levels.";
   }finally{loading=false;}
  }
@@ -222,11 +225,14 @@ partial class Mixer:Form {
   if(p.Name=="")throw new Exception("Enter a preset name.");
   return p;
  }
- void Commit(List<Preset> next,Preset select){
+ void WritePresets(List<Preset> next){
   Directory.CreateDirectory(Path.GetDirectoryName(file));
   using(var f=File.Create(file+".tmp"))xml.Serialize(f,next);
   if(File.Exists(file))File.Replace(file+".tmp",file,file+".bak");else File.Move(file+".tmp",file);
-  presets=next;loading=true;library.Items.Clear();library.Items.AddRange(next.ToArray());LoadPreset(select);
+ }
+ void Commit(List<Preset> next,Preset select,bool restoreGains=true){
+  WritePresets(next);
+  presets=next;loading=true;library.Items.Clear();library.Items.AddRange(next.ToArray());LoadPreset(select,restoreGains);
  }
  void Save(){
   var p=Snapshot();var next=presets.ToList();
@@ -238,11 +244,68 @@ partial class Mixer:Form {
   }
   Commit(next,p);status.Text="Saved "+p.Name+". Apply to use this mix.";
  }
+ bool NameAvailable(string name,Preset except){
+  return name.Length>0&&name.Length<=80&&!presets.Any(p=>p!=except&&Same(p.Name,name));
+ }
+ string PromptPresetName(Preset rename){
+  using(var dialog=new Form{Text=rename==null?"Save preset as":"Rename preset",ClientSize=new Size(360,120),Font=Font,
+   StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false}){
+   var name=Place(new TextBox{Text=rename==null?title.Text+" copy":rename.Name,MaxLength=80,AccessibleName="New preset name"},16,18,328,28,dialog);
+   var cancel=Place(new Button{Text="Cancel",DialogResult=DialogResult.Cancel},148,66,92,34,dialog);
+   var create=Place(new Button{Text=rename==null?"Save":"Rename"},250,66,94,34,dialog);
+   dialog.AcceptButton=create;dialog.CancelButton=cancel;
+   dialog.Shown+=(s,e)=>{name.Focus();name.SelectAll();};
+   create.Click+=(s,e)=>{
+    if(!NameAvailable(name.Text.Trim(),rename)){
+     MessageBox.Show(dialog,"Enter a unique preset name of 1 to 80 characters.");name.Focus();return;
+    }
+    dialog.DialogResult=DialogResult.OK;
+   };
+   return dialog.ShowDialog(this)==DialogResult.OK?name.Text.Trim():null;
+  }
+ }
+ void RenamePreset(){
+  var p=(Preset)library.SelectedItem;
+  string name=PromptPresetName(p);
+  if(name!=null&&name!=p.Name)RenameSelected(name);
+ }
+ void RenameSelected(string name){
+  var p=(Preset)library.SelectedItem;
+  name=name.Trim();
+  if(!NameAvailable(name,p))throw new Exception("Enter a unique preset name.");
+  // Persist only the saved mix. Live edits stay in the current draft.
+  var renamed=p.Copy();renamed.Name=name;
+  int index=presets.IndexOf(p);
+  var next=presets.ToList();next[index]=renamed;
+  WritePresets(next);
+  loading=true;
+  try{
+   presets=next;library.Items[index]=renamed;library.SelectedIndex=index;
+   draft.Name=title.Text=name;
+   if(running!=null&&Same(running.Name,p.Name)){
+    running.Name=name;live.Text="Active   /   "+name;
+   }
+   UpdatePicker();
+  }finally{loading=false;}
+  status.Text="Renamed "+p.Name+" to "+name+"."+(dirty?" Mix edits are still unsaved.":"");
+  PresetNotice(status.Text);
+ }
  void Remove(){
   if(presets.Count<2)throw new Exception("Keep at least one preset.");
   var p=(Preset)library.SelectedItem;
-  if(MessageBox.Show("Delete "+p.Name+" and discard draft changes?","Delete preset",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-  var next=presets.Where(x=>x!=p).ToList();Commit(next,next[0]);
+  string prompt="Delete “"+p.Name+"”?"+(dirty?" Unsaved edits will also be discarded.":"")+
+   "\n\nCurrent playback will stay in place. No other preset will be applied.";
+  if(MessageBox.Show(this,prompt,"Delete preset",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)DeleteSelected();
+ }
+ void DeleteSelected(){
+  if(presets.Count<2)throw new Exception("Keep at least one preset.");
+  var p=(Preset)library.SelectedItem;
+  var next=presets.Where(x=>x!=p).ToList();
+  var select=next.FirstOrDefault(x=>running!=null&&Same(x.Name,running.Name))??next[Math.Min(library.SelectedIndex,next.Count-1)];
+  Commit(next,select,false);
+  if(running!=null&&Same(running.Name,p.Name))Stop();
+  status.Text="Deleted "+p.Name+". Selected "+select.Name+" without changing playback.";
+  PresetNotice(status.Text);
  }
  void Stop(){
   timer.Stop();running=null;seen.Clear();live.Text="Preset inactive";status.Text="Playback stays as it is. New sessions will keep their own levels.";
@@ -287,7 +350,8 @@ partial class Mixer:Form {
   Caption("PRESETS",24,83,170,24,9,true);
   Place(library,24,115,190,300);library.BorderStyle=BorderStyle.None;library.BackColor=paper;library.IntegralHeight=false;
   library.Font=new Font("Segoe UI",13);
-  Btn("Delete preset",24,425,190,Remove);
+  Btn("Rename",24,425,92,RenamePreset);
+  Btn("Delete",122,425,92,Remove);
   Caption("To create a preset, edit the name and choose Save. A new name saves a copy.",24,470,190,95);
   Btn("Windows mixer",24,570,190,()=>System.Diagnostics.Process.Start("ms-settings:apps-volume"));
   Caption("PRESET NAME",244,83,175,24,9,true);Place(title,244,113,175,30);

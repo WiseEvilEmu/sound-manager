@@ -39,9 +39,12 @@ partial class Mixer {
   saveCopy.Location=new Point(x+296,18);
   applySelection.Location=new Point(x+395,18);
  }
+ partial void RestoreInputGains(){
+  foreach(var n in microphones.Values)RestoreGain(n,draft);
+ }
+ partial void PresetNotice(string message){graph.Notify(message);}
  partial void UpdatePicker(){
   if(graph==null)return;
-  foreach(var n in microphones.Values)RestoreGain(n,draft);
   while(choices.Items.Count>0)choices.Items[0].Dispose();
   foreach(var p in presets){
    var option=new ToolStripMenuItem(p.Name.Replace("&","&&"));
@@ -49,6 +52,10 @@ partial class Mixer {
    option.Click+=(s,e)=>BeginInvoke((Action)(()=>Run(()=>ChoosePreset(p))));
    choices.Items.Add(option);
   }
+  choices.Items.Add(new ToolStripSeparator());
+  choices.Items.Add("Rename preset…",null,(s,e)=>BeginInvoke((Action)(()=>Run(RenamePreset))));
+  var delete=choices.Items.Add("Delete preset…",null,(s,e)=>BeginInvoke((Action)(()=>Run(Remove))));
+  delete.Enabled=presets.Count>1;
   picker.Text=draft.Name;
   quickSave.Text=dirty?"Save *":"Save";
   countdown=0;
@@ -58,21 +65,9 @@ partial class Mixer {
   if(!dirty)graph.Notify("Saved "+draft.Name+".");
  }
  void SaveCopy(){
-  using(var dialog=new Form{Text="Save preset as",ClientSize=new Size(360,120),Font=Font,
-   StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false}){
-   var name=Place(new TextBox{Text=title.Text+" copy",MaxLength=80,AccessibleName="New preset name"},16,18,328,28,dialog);
-   var cancel=Place(new Button{Text="Cancel",DialogResult=DialogResult.Cancel},148,66,92,34,dialog);
-   var create=Place(new Button{Text="Save"},250,66,94,34,dialog);
-   dialog.AcceptButton=create;dialog.CancelButton=cancel;
-   create.Click+=(s,e)=>{
-    if(name.Text.Trim()==""||presets.Any(p=>Same(p.Name,name.Text.Trim()))){
-     MessageBox.Show(dialog,"Enter a unique preset name.");return;
-    }
-    dialog.DialogResult=DialogResult.OK;
-   };
-   if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-   title.Text=name.Text.Trim();SaveGraph();
-  }
+  string name=PromptPresetName(null);
+  if(name==null)return;
+  title.Text=name;SaveGraph();
  }
  void ChoosePreset(Preset chosen){
 
