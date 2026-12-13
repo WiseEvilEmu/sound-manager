@@ -22,7 +22,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  Port cable,turn,hover;
  Point mouse,origin;
  int initial,scrollA,scrollB;
- bool showInputs;
  public string Message{get{return notice;}}
  string notice="";
  DateTime until;
@@ -46,13 +45,16 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  }
  const int top=126,step=95,w=370;
  int Rows{get{return Math.Max(1,(Height-163)/step);}}
+ int sourceStep=step;
+ int SourceRows{get{return Math.Max(1,(Height-165)/sourceStep);}}
  void LayoutNodes(){
   var all=visibleSources=Consolidate();
   var sinks=outputs;
-  scrollA=Math.Max(0,Math.Min(scrollA,all.Count-Rows));scrollB=Math.Max(0,Math.Min(scrollB,sinks.Count-Rows));
-  left=all.Skip(scrollA).Take(Rows).ToList();right=sinks.Skip(scrollB).Take(Rows).ToList();
+  sourceStep=Math.Max(52,Math.Min(step,(Height-165)/Math.Max(1,all.Count)));
+  scrollA=Math.Max(0,Math.Min(scrollA,all.Count-SourceRows));scrollB=Math.Max(0,Math.Min(scrollB,sinks.Count-Rows));
+  left=all.Skip(scrollA).Take(SourceRows).ToList();right=sinks.Skip(scrollB).Take(Rows).ToList();
   for(int i=0;i<left.Count;i++){
-   var n=left[i];n.Box=new Rectangle(32,top+step*i,w,86);
+   var n=left[i];n.Box=new Rectangle(32,top+sourceStep*i,w,sourceStep-(sourceStep==step?9:6));
    n.Color=palette[(scrollA+i)%palette.Length];
   }
   for(int i=0;i<right.Count;i++){
@@ -76,13 +78,19 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   Box(g,r,on?C(25,63,60):card,on?C(43,128,110):line,7);
   T(g,s,small,on?mint:text,r.X,r.Y,r.Width,r.Height,true);
  }
- static Rectangle Dial(Port n){return new Rectangle(n.Box.Left+297,n.Box.Top+11,48,48);}
- static Rectangle Mute(Port n){return new Rectangle(n.Box.Left+214,n.Box.Top+9,59,24);}
+ static bool Compact(Port n){return n.Box.Height<80;}
+ static Rectangle Dial(Port n){
+  return Compact(n)?new Rectangle(n.Box.Left+303,n.Jack.Y-17,34,34):new Rectangle(n.Box.Left+297,n.Box.Top+11,48,48);
+ }
+ static Rectangle Mute(Port n){return new Rectangle(n.Box.Left+214,n.Box.Top+(Compact(n)?4:9),59,24);}
  void Knob(Graphics g,Port n){
   Rectangle r=Dial(n);float sweep=270*n.Volume/100f;
   using(var p=new Pen(line,5))g.DrawArc(p,r,135,270);
   Color col=n.Muted?sub:n.Color;
   using(var p=new Pen(col,4)){p.StartCap=p.EndCap=LineCap.Round;if(sweep>0)g.DrawArc(p,r,135,sweep);}
+  if(Compact(n)){
+   T(g,n.Volume+"%",tiny,col,r.X-2,r.Y,38,34,true);return;
+  }
   r.Inflate(-5,-5);
   using(var b=new LinearGradientBrush(r,C(67,79,96),C(33,40,52),90))g.FillEllipse(b,r);
   double rad=(135+sweep)*Math.PI/180;
@@ -90,14 +98,15 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   T(g,n.Volume+"%",mono,col,r.X-12,n.Box.Top+57,62,21,true);
  }
  void Meter(Graphics g,Port n){
-  int x=n.Box.X+18,y=n.Box.Y+42;
+  int x=n.Box.X+18,y=n.Box.Y+(Compact(n)?(n.Box.Height+22)/2:42);
   var sig=n.Signal;
   const int bars=52;
   for(int i=0;i<bars;i++){
    Color c=i>=49?C(255,99,104):i>=41?amber:mint;
    bool lit=i<sig.Level*bars||sig.Hold>0&&i==(int)(sig.Hold*(bars-1));
-   using(var b=new SolidBrush(lit?c:Color.FromArgb(38,c)))g.FillRectangle(b,x+i*5,y,4,11);
+   using(var b=new SolidBrush(lit?c:Color.FromArgb(38,c)))g.FillRectangle(b,x+i*5,y,4,Compact(n)?7:11);
   }
+  if(Compact(n))return;
   foreach(int db in new[]{-60,-48,-36,-24,-12,-6,0}){
    int dx=x+(db+60)*258/60;
    T(g,db.ToString(),tiny,db>=-6?amber:sub,dx-13,y+13,26,17,true);
@@ -111,21 +120,30 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    .Replace("Speakers (Audioengine 2+)","Audioengine 2+")
    .Replace("Headphones (BTD 600)","BTD 600 headphones")
    .Replace("Mic In (2- Elgato Wave:3)","Wave:3 microphone");
+  if(n.Input&&name.StartsWith("Microphone (")&&name.EndsWith(")"))name=name.Substring(12,name.Length-13);
+  if(n.Input&&name.StartsWith("Headset Microphone (")&&name.EndsWith(")"))name=name.Substring(20,name.Length-21)+" headset";
   if(n.NeedsRestart)name="!  "+name;
   if(n.Virtual)name="Virtual  /  "+name;
   if(n.Output&&n.Default)name="★  "+name;
   if(n.Input&&n.Monitor!=null)name="●  "+name;
   if(n.Group!=null)GroupTitle(g,n);
-  else T(g,(n.Child?"└  ":"")+name,bold,n.NeedsRestart?amber:n.Default?mint:text,x+17,y+6,193,29);
+  else{
+   int offset=n.Input?30:0,ty=y+(Compact(n)?2:6);
+   if(n.Input){
+    Box(g,new Rectangle(x+16,ty+5,25,18),C(22,48,50),C(48,120,109),4);
+    T(g,"IN",mono,mint,x+16,ty+5,25,18,true);
+   }
+   T(g,(n.Child?"└  ":"")+name,bold,n.NeedsRestart?amber:n.Default?mint:text,x+17+offset,ty,193-offset,29);
+  }
   bool idle=n.Group==null&&!n.Output&&!n.Input&&n.Routes.Count==0;
   string tag=n.Detached?"Unmute":n.Muted?"Muted":n.Input&&n.Monitor==null?"Off":"Mute";
   var m=Mute(n);
   Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
   T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
-  if(n.Detached)T(g,"Disconnected · Unmute to restore",mono,sub,x+17,y+37,275,32);
-  else if(n.Unavailable)T(g,"Disconnected",mono,sub,x+17,y+37,250,32);
-  else if(idle)T(g,n.Assigned.Any()?"Idle · Route selected":"Idle",mono,sub,x+17,y+37,250,32);
-  else Meter(g,n);
+  string state=n.Detached?"Disconnected · Unmute to restore":n.Unavailable?"Disconnected":
+   idle?(n.Assigned.Any()?"Idle · Route selected":"Idle"):null;
+  if(state==null)Meter(g,n);
+  else T(g,state,mono,sub,x+17,y+(Compact(n)?(r.Height+10)/2:37),275,Compact(n)?17:32);
   Knob(g,n);
   var j=n.Jack;
   using(var b=new SolidBrush(bg))g.FillEllipse(b,j.X-9,j.Y-9,18,18);
@@ -193,7 +211,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  Rectangle StopInputs{get{return new Rectangle(Width/2-121,85,242,30);}}
  Rectangle Presets{get{return new Rectangle(Width-170,17,138,36);}}
  Rectangle RefreshButton{get{return new Rectangle(Width-272,17,90,36);}}
- Rectangle AppsButton=new Rectangle(32,85,105,30),InputsButton=new Rectangle(145,85,112,30);
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
   using(var b=new SolidBrush(C(38,45,57)))for(int x=16;x<Width;x+=22)for(int y=140;y<Height-52;y+=22)g.FillRectangle(b,x,y,2,2);
@@ -206,7 +223,8 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   T(g,"PRESET",mono,sub,Width/2-236,17,62,36);
   Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
-  Chip(g,AppsButton,"Apps   "+apps.Count,!showInputs);Chip(g,InputsButton,"Inputs   "+inputs.Count,showInputs);
+  T(g,"SOURCES",bold,text,32,85,83,30);
+  T(g,apps.Count+" apps   ·   "+inputs.Count+" inputs",small,sub,120,85,177,30);
   Chip(g,groupButton,"+  Group",false);
   Chip(g,AddButton,adding?"✓  Add output":"+  Add output",adding);
   T(g,"OUTPUTS",bold,text,Width-402,85,160,30);
@@ -249,7 +267,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(left.Count==0)T(g,"No sources available",small,sub,32,top,w,45,true);
   int count=visibleSources.Count;
   int total=outputs.Count;
-  if(count>Rows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+"  ↕",mono,sub,383,85,111,30,true);
+  if(count>SourceRows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+" ↕",mono,sub,405,85,92,30,true);
   if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-151,85,108,30,true);
   string hint="Drag to move   ·   Shift-drag to add   ·   Hover a wire and click − to remove   ·   Right-click to reset   ·   ★ Default";
   if(hover!=null){
@@ -290,9 +308,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(groupButton.Contains(mouse)){EditGroup(null);return;}
   if(Presets.Contains(mouse)){Editor();return;}
   if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
-  if(AppsButton.Contains(mouse)||InputsButton.Contains(mouse)){
-   showInputs=InputsButton.Contains(mouse);scrollA=scrollB=0;LayoutNodes();return;
-  }
   if(n==null)return;
   if(n.Group!=null){
    if(EditButton(n).Contains(mouse)){EditGroup(n.Group);return;}

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 sealed partial class Patchbay {
  public void CheckLayout(){
   var a=new Port{Name="One",Id="One",Volume=80};
+  a.Routes.Add("speakers");
   var b=new Port{Name="Two",Id="Two",Volume=40,Input=true};
   var group=new Port{Name="Test",Group=new SourceGroup(),Members=new List<Port>{a,b}};
   Groups.Add(group);
@@ -12,10 +13,17 @@ sealed partial class Patchbay {
   if(left.Count!=1||left[0]!=group)throw new Exception("Consolidation failed");
   group.Group.Expanded=true;Reflow();
   if(left.Count!=3||left[1]!=a||left[2]!=b)throw new Exception("Expansion failed");
-  showInputs=true;Reflow();
-  if(left.Count!=3||left[0]!=group)throw new Exception("Mixed input group missing");
   Groups.Clear();Reflow();
-  if(left.Count!=1||left[0]!=b)throw new Exception("Ungroup failed");
+  if(!left.SequenceEqual(new[]{a,b})||a.Child||b.Child)throw new Exception("Combined sources missing");
+  var many=Enumerable.Range(1,10).Select(i=>new Port{Name="App "+i}).ToList();
+  many[0].Routes.Add("speakers");
+  Arrange(many,new[]{b},new Port[0]);
+  if(left.Count!=11||left[1]!=b||left.Last().Box.Bottom>=Height-44||!Compact(b))throw new Exception("Compact layout failed");
+  Height=660;
+  if(left.Count>=11)throw new Exception("Overflow not detected");
+  scrollA=100;Reflow();
+  if(left.Last()!=visibleSources.Last()||left.Last().Box.Bottom>=Height-44)throw new Exception("Last source unreachable");
+  foreach(var n in left)if(!n.Box.Contains(Dial(n))||!n.Box.Contains(Mute(n)))throw new Exception("Controls clipped");
  }
 }
 partial class Mixer {

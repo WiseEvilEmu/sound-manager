@@ -96,7 +96,8 @@ partial class Mixer {
  }
  void FinishGraphScan(){
   if(graph==null)return;
-  foreach(var n in applications.Values.ToList()){
+  // Keep discovered sources available for routing when playback stops.
+  foreach(var n in applications.Values){
    if(!n.Muted)n.Detached=false;
    if(n.Queued&&n.Processes.Count>0){
     n.Queued=false;
@@ -108,7 +109,6 @@ partial class Mixer {
    if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
    if(n.Requested!=null&&!n.Queued&&DateTime.UtcNow<n.CheckAfter)countdown=Math.Min(countdown,3);
    ReconcileCopies(n);
-   if(n.Extras.Count==0&&n.Routes.Count==0&&!n.Queued&&n.Requested==null&&!draft.Channels.Any(c=>Same(c.Name,n.Id)))applications.Remove(n.Id);
   }
   ArrangeGroups();
  }

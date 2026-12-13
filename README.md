@@ -14,7 +14,7 @@ Mirroring requires Windows 11 or a Windows build supporting process loopback. Pr
 
 ## Groups
 
-Click **+ Group** beside Apps and Inputs. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear in both tabs. To add a closed app that is missing from the list, add its process name in Preset mixer first.
+Click **+ Group** beside the source counts. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear once in the combined source list. To add a closed app that is missing from the list, add its process name in Preset mixer first.
 
 - Click a group name to expand or collapse it. Use **Edit** to rename it, change membership or ungroup. Ungrouping leaves playback and routing intact.
 - The group knob shows the highest member knob position and scales the other members proportionally. The meter shows the strongest member peak. Group mute remembers which members were already muted. Expand the group to adjust individual levels and connections.
@@ -29,12 +29,12 @@ The graph saves app connections you explicitly drag, per-app volume and mute edi
 
 ## Routing view
 
-Sound Manager opens on a graph of Windows playback sessions. Apps and recording inputs are on the left. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Elgato virtual outputs are excluded from destination lists.
+Sound Manager opens on a graph of Windows playback sessions. The left column combines apps and recording inputs marked **IN**. Detected apps stay listed when idle for the rest of the session. Source cards shrink to fit and scroll when necessary. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Elgato virtual outputs are excluded from destination lists.
 
 - Drag an app's round connector onto an output card. Windows saves that app assignment across launches, including its communications role. Right-click an active app to return it to Windows default. An idle app waits for playback while Sound Manager stays open. Right-click to cancel a pending drag.
 - Wires show selected destinations immediately. Windows receives the assignment on drop for active apps and paused apps with an audio session. If no session exists, Sound Manager applies it when playback starts. An amber **!** means Windows still reports playback on another output. Hover over the app to see where, then restart playback if necessary.
 - Drag a knob up or down, hold Shift for finer steps, or use the wheel over the knob. The segmented meters show the strongest session peak per app in dBFS, with a short peak hold. Output knobs control device master volume. App knobs use the curve selected in Preset mixer.
-- On Inputs, drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Shift-drag to monitor on additional devices. The knob controls the monitor feed only. Right-click that input or use Stop input monitoring. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Monitoring is never restored automatically. No audio is saved.
+- Drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Shift-drag to monitor on additional devices. The knob controls the monitor feed only. Right-click that input or use Stop input monitoring. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Monitoring is never restored automatically. No audio is saved.
 - Open Preset mixer for preset editing, master recall, detailed input waveforms and app curves. Use Routing to return. Saved app connections use Windows per-app pins. An explicit pin can override a default-device change.
 
 ## Master output

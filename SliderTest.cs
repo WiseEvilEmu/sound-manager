@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Diagnostics;
 sealed partial class Patchbay {
  internal void ExerciseDrag(Port app,Port destination){
+  inputs=new System.Collections.Generic.List<Port>();
   apps=new System.Collections.Generic.List<Port>{app};
   outputs=new System.Collections.Generic.List<Port>{destination};
   LayoutNodes();

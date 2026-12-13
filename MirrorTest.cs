@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Windows.Forms;
 sealed partial class Patchbay {
  public void TestMinus(Port app,Port primary,Port sink,bool click){
+  inputs=new System.Collections.Generic.List<Port>();
   apps=new System.Collections.Generic.List<Port>{app};
   outputs=new System.Collections.Generic.List<Port>{primary,sink};
   LayoutNodes();
@@ -19,6 +20,7 @@ sealed partial class Patchbay {
   if(click)OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,x,y,0));
  }
  public void TestDrop(Port app,Port sink){
+  inputs=new System.Collections.Generic.List<Port>();
   apps=new System.Collections.Generic.List<Port>{app};
   outputs=new System.Collections.Generic.List<Port>{sink};
   LayoutNodes();

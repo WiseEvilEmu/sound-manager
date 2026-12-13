@@ -145,22 +145,22 @@ partial class Mixer {
 sealed partial class Patchbay {
  public List<Port> Groups=new List<Port>();
  public Action<SourceGroup> EditGroup,ToggleGroup;
- readonly Rectangle groupButton=new Rectangle(270,85,110,30);
+ readonly Rectangle groupButton=new Rectangle(302,85,100,30);
  List<Port> visibleSources=new List<Port>();
  public void ShowGroup(SourceGroup group){
-  if(group!=null)showInputs=group.Members.All(x=>x.Input);
   scrollA=0;LayoutNodes();
   int i=visibleSources.FindIndex(n=>n.Group==group);
-  if(i>=Rows){scrollA=i;LayoutNodes();}
+  if(i>=SourceRows){scrollA=i;LayoutNodes();}
  }
  public void Reflow(){LayoutNodes();}
  List<Port> Consolidate(){
-  var all=showInputs?inputs:apps;
+  // Keep inputs above idle apps so a long preset doesn't bury the microphones.
+  var all=apps.Concat(inputs).OrderBy(n=>n.Input?1:n.Routes.Count>0?0:2);
   var result=new List<Port>();
   var hidden=new HashSet<Port>();
   foreach(var n in all)n.Child=false;
   foreach(var group in Groups){
-   if(!group.Members.Any(n=>n.Input==showInputs))continue;
+   if(group.Members.Count==0)continue;
    result.Add(group);
    foreach(var member in group.Members){
     hidden.Add(member);
@@ -170,11 +170,12 @@ sealed partial class Patchbay {
   result.AddRange(all.Where(n=>!hidden.Contains(n)));
   return result;
  }
- static Rectangle EditButton(Port n){return new Rectangle(n.Box.Left+164,n.Box.Top+9,43,24);}
+ static Rectangle EditButton(Port n){return new Rectangle(n.Box.Left+164,Mute(n).Top,43,24);}
  void GroupTitle(Graphics g,Port n){
   var r=n.Box;
-  T(g,(n.Group.Expanded?"▼  ":"▶  ")+n.Name,bold,mint,r.X+15,r.Y+5,117,30);
-  T(g,n.Members.Count.ToString(),mono,sub,r.X+133,r.Y+5,28,30,true);
+  int y=Mute(n).Top-3;
+  T(g,(n.Group.Expanded?"▼  ":"▶  ")+n.Name,bold,mint,r.X+15,y,117,30);
+  T(g,n.Members.Count.ToString(),mono,sub,r.X+133,y,28,30,true);
   Chip(g,EditButton(n),"Edit",false);
  }
 }
