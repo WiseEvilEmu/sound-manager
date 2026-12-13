@@ -17,7 +17,8 @@ sealed partial class Port {
   get{
    if(Detached)return Enumerable.Empty<string>();
    if(Members!=null)return Members.SelectMany(m=>m.Assigned).Distinct();
-   return (Requested==null?Routes.AsEnumerable():new[]{Requested}).Union(Extras);
+   string target=Requested??(Routes.Count==0?IdleTarget:null);
+   return (target==null?Routes.AsEnumerable():new[]{target}).Union(Extras);
   }
  }
  public bool NeedsRestart{
@@ -50,7 +51,7 @@ partial class Mixer {
  void RemoveWire(Port node,Port dest){
   string id=dest.Id;
   var members=node.Members??new List<Port>{node};
-  if(members.Any(n=>!n.Input&&n.Routes.Contains(id)&&Replacement(n,id)==null&&
+  if(members.Any(n=>!n.Input&&n.Assigned.Contains(id)&&!n.Extras.Contains(id)&&Replacement(n,id)==null&&
     n.Extras.Any(extra=>extra!=id&&endpoints.ContainsKey(extra)&&endpoints[extra].Stream))){
    graph.Notify("Stream copies an app's playback. Keep one playback output or disconnect Stream first.");return;
   }
@@ -59,6 +60,18 @@ partial class Mixer {
   foreach(var n in members){
    if(!n.Assigned.Contains(id))continue;
    if(n.Input){n.StopCopy(id);RememberInput(n,false,id);continue;}
+   if(n.Routes.Count==0&&(n.Requested??n.IdleTarget)==id){
+    var replacement=Replacement(n,id);
+    if(!SetRoute(n,replacement)){failed++;continue;}
+    if(replacement!=null)n.StopCopy(replacement.Id);
+    n.StopCopy(id);
+    RecordRoute(n,replacement);StoreCopies(n);
+    if(replacement==null){
+     var channel=draft.Channels.Find(c=>Same(c.Name,n.Name));
+     channel.RouteId=null;n.IdleTarget=null;n.Requested=null;n.Queued=false;
+    }
+    continue;
+   }
    if(!n.Routes.Contains(id)&&n.Requested!=id){
     n.StopCopy(id);StoreCopies(n);continue;
    }
@@ -67,6 +80,7 @@ partial class Mixer {
     // Windows requires a playback device. Keep the assignment for unmute.
     if(!SetAppLevel(n,n.Volume,true,true)){failed++;continue;}
     n.Detached=true;n.Queued=false;n.Requested=null;
+    draft.Channels.Find(c=>Same(c.Name,n.Name)).Detached=true;
     n.StopCopy(id);StoreCopies(n);muted++;
     continue;
    }
@@ -135,10 +149,12 @@ partial class Mixer {
    Add(n.Name,Gain(n.Volume),n.Muted,false);
    c=draft.Channels.Find(x=>Same(x.Name,n.Name));
   }
-  // Preserve a live primary that differs from the preset default on recall.
+  // An idle app still needs a primary when a copy is added.
+  if(n.Extras.Count>0&&c.RouteId==null&&n.Routes.Count==0)c.RouteId="";
   if(n.Extras.Count>0&&c.RouteId==null&&n.Routes.Count==1){
    string primary=n.Routes.First();
-   if(primary!=draft.DeviceId&&endpoints.ContainsKey(primary))c.RouteId=primary;
+   Port device;
+   if(endpoints.TryGetValue(primary,out device)&&!device.Stream)c.RouteId=device.Default?"":primary;
   }
   c.ExtraOutputs=n.Extras.ToList();
   dirty=true;
@@ -160,7 +176,7 @@ partial class Mixer {
   var members=(node.Members??new List<Port>{node})
    .Where(n=>!n.Unavailable&&!Same(n.Name,"System sounds")).ToList();
   if(members.Count==0){graph.Notify("No eligible sources. System sounds cannot be copied.");return;}
-  bool remove=members.Any(n=>n.Extras.Contains(dest.Id))&&members.All(n=>n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id);
+  bool remove=members.Any(n=>n.Extras.Contains(dest.Id))&&members.All(n=>n.Assigned.Contains(dest.Id));
   if(remove&&!toggle){graph.Notify("Already connected to Stream. Hover over the wire and click − to disconnect.");return;}
   if(dest.Stream&&!remove){
    var receiver=Audio.Outputs(1).FirstOrDefault(Routing.Cable);
@@ -188,7 +204,7 @@ partial class Mixer {
      if(SetRoute(n,dest)){RecordRoute(n,dest);changed++;}
      continue;
     }
-    if(n.Detached||n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id)continue;
+    if(n.Detached||n.Assigned.Contains(dest.Id)||n.Routes.Contains(dest.Id))continue;
     if(n.Input)StartInput(n,dest);
     else{
      n.Extras.Add(dest.Id);

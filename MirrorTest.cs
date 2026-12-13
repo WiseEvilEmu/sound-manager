@@ -79,7 +79,20 @@ partial class Mixer {
     }
     m.Controls.Add(m.graph);
    }
+   saved.Channels.RemoveAll(c=>!Same(c.Name,app.Name));
+   saved.InputRoutes.Clear();
+   m.WritePresets(new System.Collections.Generic.List<Preset>{saved});
   }
+  using(var reopened=new Mixer()){
+   reopened.RestoreStartupWires();
+   var app=reopened.applications.Values.Single(n=>n.Processes.Contains(pid));
+   var feed=app.Feeds.Values.Single();
+   for(int i=0;i<60&&feed.Frames<1000&&feed.Error==null;i++)Thread.Sleep(20);
+   if(feed.Frames<1000||!app.Connected.Contains(Audio.Current(1))||!app.Connected.Contains(dest.Id))
+    throw new Exception("Restart failed to restore live copy: "+feed.Error);
+   Console.WriteLine("Restart restored primary and "+dest.Name+" with "+feed.Frames+" silent frames");
+  }
+  System.IO.File.Delete(file);
  }
 }
 class MirrorTest {

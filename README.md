@@ -43,11 +43,11 @@ Choose a preset from the top dropdown to load it and switch playback immediately
 
 Use **Rename preset…** or **Delete preset…** at the bottom of the dropdown for the checked preset. Rename saves the new name immediately and keeps mix edits unsaved. Delete asks for confirmation, discards the selected draft and leaves playback in place. Deleting the active preset stops automatic adjustments for new sessions. The last preset cannot be deleted.
 
-The graph saves app connections you explicitly drag, per-app volume and mute edits, and output knobs you adjust. Other live Windows routes are not captured automatically. Switching away from a managed route during a session returns the app to Windows default unless the next preset specifies a destination. Idle apps wait for playback. Click **Save** after connecting or disconnecting an input. Presets created before microphone routing was saved need their wires connected and saved once.
+Click **Save** after editing connections, volume or mute. Dragged app wires keep the exact device. Save also captures visible apps with a single Windows playback destination. Apps on the Windows default follow the preset default, while apps on another device keep that destination. Saved wires stay visible while idle. Extra outputs, including Stream, resume when playback starts. Group membership is shared, and each preset stores the individual members’ connections.
 
 ## Microphone recall
 
-On startup, the preset matching the current Windows playback device restores its saved microphone destinations, including Stream, with the stored monitor level, mute and gain. Selecting or applying a preset replaces the previous microphone mix. Loading a preset with no microphone connections stops those sends. A live meter alone does not send audio.
+On startup, the first preset matching the current Windows playback device restores its app wires and microphone destinations, including Stream, with the stored microphone monitor level, mute and gain. If no preset matches, select the desired preset. Reconnect missing devices and click **Refresh**. For older presets, save once with the desired app wires visible and reconnect any missing microphone wires before saving. Loading a preset with no microphone connections stops those sends. A live meter alone does not send audio.
 
 Sound Manager uses exact device IDs. If an input or output is unavailable, reconnect it and click **Refresh** to retry. No substitute is selected. **Stop live inputs** temporarily closes monitoring until **Apply**, a preset change or restart. To remove a connection permanently, click **−** on the wire or right-click the input to disconnect all of its outputs, then save.
 

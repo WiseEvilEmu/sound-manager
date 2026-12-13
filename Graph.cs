@@ -37,8 +37,8 @@ sealed partial class Port {
  public Signal Signal=new Signal();
  public HashSet<string> Routes=new HashSet<string>();
  public HashSet<int> Processes=new HashSet<int>();
- public string Requested;
- public bool Queued;
+ public string Requested,IdleTarget;
+ public bool Queued,ObservedDefault;
  public InputMonitor Monitor{get{return Feeds.Values.FirstOrDefault();}}
  public WaveReader LiveMeter;
  public void StopMeter(){
@@ -49,7 +49,7 @@ sealed partial class Port {
  public Point Jack{get{return new Point(Output?Box.Left:Box.Right,Box.Top+Box.Height/2);}}
  public void Disconnect(){
   ClearCopies();
-  Routes.Clear();Requested=null;Queued=false;
+  Routes.Clear();Requested=null;IdleTarget=null;Queued=false;ObservedDefault=false;
  }
 }
 partial class Mixer {
@@ -123,7 +123,7 @@ partial class Mixer {
   string current=null;
   try{current=Audio.Current(1);}catch(COMException){}
   try{consoleId=Audio.Current(0);}catch(COMException){consoleId=null;}
-  foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();}
+  foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();n.IdleTarget=null;}
   foreach(var key in endpoints.Keys.Except(devices.Select(d=>d.Id)).ToList())endpoints.Remove(key);
   foreach(var d in devices){
    Port n;
@@ -137,6 +137,7 @@ partial class Mixer {
   }
   foreach(var c in draft.Channels){
    var n=AppNode(c.Name);n.Volume=Position(c.Value);n.Muted=c.Muted;
+   if(c.RouteId!=null&&!Same(c.Name,"System sounds"))n.IdleTarget=c.RouteId==""?draft.DeviceId:c.RouteId;
   }
   if(consoleId!=null&&endpoints.ContainsKey(consoleId))AppNode("System sounds").Routes.Add(consoleId);
  }
@@ -199,12 +200,18 @@ partial class Mixer {
   // Keep discovered sources available for routing when playback stops.
   foreach(var n in applications.Values){
    if(!n.Muted)n.Detached=false;
+   // A short sound can finish between discovery and Save.
+   if(n.Routes.Count>0){
+    Port live;
+    n.ObservedDefault=!n.Hidden&&!n.Detached&&!Same(n.Name,"System sounds")&&
+     n.Routes.Count==1&&endpoints.TryGetValue(n.Routes.Single(),out live)&&live.Default&&!live.Stream;
+   }
+   if(n.ObservedDefault&&n.IdleTarget==null)n.IdleTarget=draft.DeviceId;
    if(n.Queued&&n.Processes.Count>0){
-    n.Queued=false;
     Port dest;
-    if(n.Requested!=null&&!endpoints.TryGetValue(n.Requested,out dest)){
-     graph.Notify("Output disconnected. Connect "+n.Name+" again.");n.Requested=null;
-    }else SetRoute(n,n.Requested==null?null:endpoints[n.Requested]);
+    // A saved USB or Bluetooth device may arrive after the playback session.
+    if(n.Requested==null)SetRoute(n,null);
+    else if(endpoints.TryGetValue(n.Requested,out dest)&&!dest.Unavailable)SetRoute(n,dest);
    }
    if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
    if(n.Requested!=null&&!n.Queued&&DateTime.UtcNow<n.CheckAfter)countdown=Math.Min(countdown,3);
@@ -329,6 +336,7 @@ partial class Mixer {
    if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
    if(!mute)c.Value=Gain(value);
    c.Muted=muted;c.Include=true;dirty=true;
+   if(!muted)c.Detached=false;
    bool applied=AdjustApp(c,mute);
    n.Muted=muted;
    if(!muted)n.Detached=false;
@@ -349,10 +357,7 @@ partial class Mixer {
   graph.MeterOptions=MeterOptions;
   Shown+=(s,e)=>Run(()=>{
    StartSavedMeter();
-   inputRecallEnabled=draft.DeviceId==Audio.Current(1);
-   if(draft.InputRoutes.Count==0)return;
-   if(inputRecallEnabled)RefreshInputLinks();
-   else graph.Notify("No preset matches the current output. Choose a preset to restore microphone connections.");
+   RestoreStartupWires();
   });
   graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
   graph.WillMute=WillMute;

@@ -3,9 +3,63 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 partial class Mixer {
+ static void CheckWireRestart(){
+  file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
+  string primary=Audio.Current(1),alt,copy;
+  const string pin="WireTest-Pin",automatic="WireTest-Automatic",hidden="WireTest-Hidden";
+  using(var m=new Mixer()){
+   m.ScanSessions();
+   m.SelectPresetOutput(m.outputs.Single(x=>x.Id==primary));
+   alt=m.outputs.First(x=>x.Id!=primary).Id;
+   copy=m.endpoints.Values.OrderByDescending(x=>x.Stream).First(x=>x.Id!=primary&&x.Id!=alt).Id;
+   var pinned=m.AppNode(pin);
+   var following=m.AppNode(automatic);
+   var invisible=m.AppNode(hidden);invisible.Hidden=true;invisible.Routes.Add(primary);
+   var g=new SourceGroup{Name="Wire test",Expanded=false};
+   foreach(var n in new[]{pinned,following})g.Members.Add(new GroupMember{Id=n.Id,Name=n.Name});
+   m.draft.Groups.Add(g);
+   m.ArrangeGroups();
+   m.Connect(m.groupNodes[g],m.endpoints[alt]);
+   m.ToggleCopy(m.groupNodes[g],m.endpoints[copy]);
+   if(m.draft.Channels.Count(c=>c.RouteId==alt&&c.ExtraOutputs.Contains(copy))!=2)throw new Exception("Group members lost their wires");
+   // Simulate another app being discovered on the default with no drag.
+   m.draft.Channels.RemoveAll(c=>c.Name==automatic);
+   following.Disconnect();following.Routes.Add(primary);
+   m.FinishGraphScan();
+   m.ScanSessions();
+   if(!following.Assigned.SequenceEqual(new[]{primary}))throw new Exception("Default wire lost before Save");
+   m.Save("Wires");
+   var saved=m.selectedPreset.Copy();
+   if(saved.Channels.Any(c=>c.Name==hidden)||saved.Channels.Single(c=>c.Name==automatic).RouteId!="")
+    throw new Exception("Automatic routing captured incorrectly");
+   // Never reassign a real application from a test.
+   saved.Channels.RemoveAll(c=>c.Name!=automatic&&c.Name!=pin);
+   m.WritePresets(new System.Collections.Generic.List<Preset>{saved});
+  }
+  using(var m=new Mixer()){
+   m.RestoreStartupWires();
+   m.ScanSessions();
+   var p=m.AppNode(pin);var a=m.AppNode(automatic);
+   if(!p.Assigned.OrderBy(x=>x).SequenceEqual(new[]{alt,copy}.OrderBy(x=>x))||
+      !a.Assigned.SequenceEqual(new[]{primary})||!m.graph.Groups.Single().Assigned.Contains(copy))
+    throw new Exception("Startup lost grouped, default or mirrored routes");
+   p.Routes.Add(alt);m.FinishGraphScan();
+   m.ScanSessions();
+   if(!p.Assigned.Contains(alt)||!p.Assigned.Contains(copy))throw new Exception("Idle app lost its saved target");
+   m.RemoveWire(p,m.endpoints[copy]);
+   if(p.Extras.Count!=0||!p.Assigned.Contains(alt))throw new Exception("Idle secondary removal failed");
+   m.RemoveWire(a,m.endpoints[primary]);
+   if(a.Assigned.Any())throw new Exception("Default wire could not be removed");
+   m.ScanSessions();
+   if(a.Assigned.Any())throw new Exception("Removed default wire returned on refresh");
+   Console.WriteLine("Save, restart, default following, grouped pins, idle wires and extra output removal OK");
+  }
+  File.Delete(file);File.Delete(file+".bak");
+ }
  [STAThread]public static void Smoke(){
   Application.EnableVisualStyles();
   CheckGroups();
+  CheckWireRestart();
   if(InputMonitor.ScaleSample(24000,2)!=32767||InputMonitor.ScaleSample(-24000,2)!=-32768||
      InputMonitor.ScaleSample(-2000,0.5f)!=-1000)throw new Exception("Sample scaling failed");
   file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");

@@ -11,6 +11,7 @@ public class Channel:Level {
  public bool Include;
  // null leaves Windows alone, empty restores the default, otherwise an endpoint ID.
  public string RouteId;
+ public bool Detached;
  public List<string> ExtraOutputs=new List<string>();
 }
 public class DeviceLevel:Level {public string Id;}
@@ -58,7 +59,7 @@ public class Preset {
   p.Groups=Groups.Select(g=>g.Copy()).ToList();
   p.InputGains=InputGains.Select(x=>new InputGain{Id=x.Id,Db=x.Db}).ToList();
   p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
-  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,ExtraOutputs=new List<string>(c.ExtraOutputs),Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
+  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,Detached=c.Detached,ExtraOutputs=new List<string>(c.ExtraOutputs),Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
   return p;
  }
 }
@@ -177,8 +178,10 @@ partial class Mixer:Form {
   WritePresets(next);
   presets=next;LoadPreset(select,restoreGains);
  }
+ partial void CaptureWires(Preset preset);
  void Save(string name=null){
   var p=Snapshot(name);var next=presets.ToList();
+  CaptureWires(p);
   if(name==null)next[next.IndexOf(selectedPreset)]=p;
   else{
    if(!NameAvailable(name,null))throw new Exception("Enter a unique preset name.");
