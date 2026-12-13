@@ -67,45 +67,9 @@ sealed class AppPolicy:IDisposable {
    throw;
   }
  }
- public void FollowDefault(int pid,int role){
-  Marshal.ThrowExceptionForHR(set(factory,pid,0,role,IntPtr.Zero));
- }
  public void Dispose(){if(factory!=IntPtr.Zero)Marshal.Release(factory);factory=IntPtr.Zero;}
 }
 
 static class Routing {
  public static bool Virtual(Output d){return d.Name.Contains("Elgato Virtual Audio");}
- public static int Move(AppPolicy policy,int pid,string endpoint){
-  int changed=0;
-  for(int role=0;role<3;role++){
-   string pin=policy.Read(pid,role);
-   if(pin.IndexOf(endpoint,StringComparison.OrdinalIgnoreCase)<0)continue;
-   policy.FollowDefault(pid,role);
-   if(policy.Read(pid,role).Length>0)throw new Exception("Windows kept the previous app output.");
-   changed++;
-  }
-  return changed;
- }
-}
-static class AppRoutes {
- public static int ReleasePins(IEnumerable<string> names){
-  int changed=0;
-  var ids=Audio.Outputs().Where(Routing.Virtual).Select(d=>d.Id).ToList();
-  using(var policy=new AppPolicy()){
-   foreach(var name in names.Distinct(StringComparer.OrdinalIgnoreCase)){
-    if(name=="System sounds"||name.StartsWith("Elgato.",StringComparison.OrdinalIgnoreCase))continue;
-    foreach(var p in System.Diagnostics.Process.GetProcessesByName(name)){
-     using(p){
-      try{
-       string pin=policy.Read(p.Id,0);
-       for(int role=1;role<3;role++)pin+=" "+policy.Read(p.Id,role);
-       foreach(string id in ids)if(pin.IndexOf(id,StringComparison.OrdinalIgnoreCase)>=0)
-        changed+=Routing.Move(policy,p.Id,id);
-      }catch(ArgumentException){ /* Process has no audio identity. */ }
-     }
-    }
-   }
-  }
-  return changed;
- }
 }

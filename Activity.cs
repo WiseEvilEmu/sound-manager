@@ -1,6 +1,5 @@
 using System.Linq;
 using System;
-using System.Drawing;
 using System.Windows.Forms;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -53,7 +52,7 @@ sealed class WaveReader:IDisposable {
    client.Start();started=true;
   }catch{Dispose();throw;}
  }
- public float Read(TraceView view=null){
+ public float Read(){
   float low=0,high=0;
   int frames,flags;IntPtr ptr;
   for(int i=0;i<32;i++){
@@ -74,7 +73,6 @@ sealed class WaveReader:IDisposable {
     }
    }finally{packets.Release(frames);}
   }
-  if(view!=null)view.Push(low,high);
   return Math.Max(-low,high);
  }
  public void Dispose(){
@@ -85,111 +83,11 @@ sealed class WaveReader:IDisposable {
   packets=null;client=null;Array.Clear(data,0,data.Length);
  }
 }
-sealed class TraceView:System.Windows.Forms.Control {
- readonly float[] lo=new float[120],hi=new float[120];
- int cursor;
- string message;
- public TraceView(){DoubleBuffered=true;BackColor=Color.FromArgb(18,37,51);}
- public void Clear(string msg){
-  Array.Clear(lo,0,lo.Length);Array.Clear(hi,0,hi.Length);message=msg;Invalidate();
- }
- public void Push(float min,float max){
-  message=null;lo[cursor]=min;hi[cursor]=max;cursor=(cursor+1)%lo.Length;Invalidate();
- }
- static float Amplitude(float value){return Math.Sign(value)*(float)Math.Sqrt(Math.Min(1,Math.Abs(value)));}
- protected override void OnPaint(PaintEventArgs e){
-  var g=e.Graphics;int mid=Height/2;
-  if(message!=null){TextRenderer.DrawText(g,message,Font,ClientRectangle,Color.LightGray,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);return;}
-  using(var pen=new Pen(Color.FromArgb(58,87,99)))g.DrawLine(pen,0,mid,Width,mid);
-  for(int i=0;i<lo.Length;i++){
-   int j=(i+cursor)%lo.Length;
-   if(hi[j]==0&&lo[j]==0)continue;
-   int top=mid-(int)Math.Ceiling(Amplitude(hi[j])*mid);
-   int bottom=mid-(int)Math.Floor(Amplitude(lo[j])*mid);
-   var brush=Math.Max(hi[j],-lo[j])>=0.98f?Brushes.Orange:Brushes.Turquoise;
-   g.FillRectangle(brush,i*Width/lo.Length,top,Math.Max(1,Width/lo.Length),Math.Max(1,bottom-top));
-  }
- }
-}
-sealed class InputStrip:Panel {
- PeakMeter meter;
- WaveReader reader;
- TraceView wave=new TraceView();
- CheckBox enable=new CheckBox();
- string id;
- public InputStrip(Output device){
-  id=device.Id;Size=new Size(298,86);
-  var label=new Label{Text=device.Name,AutoEllipsis=true,Bounds=new Rectangle(0,0,298,23)};
-  wave.Bounds=new Rectangle(0,25,298,33);
-  enable.Text="Show detailed waveform";enable.Bounds=new Rectangle(0,58,298,25);
-  Controls.AddRange(new System.Windows.Forms.Control[]{label,wave,enable});
-  try{meter=Audio.Open<PeakMeter>(id);}catch(Exception){wave.Clear("Meter unavailable");}
-  enable.CheckedChanged+=(s,e)=>{
-   if(reader!=null){reader.Dispose();reader=null;}
-   wave.Clear(null);
-   if(enable.Checked){
-    try{reader=new WaveReader(id);}
-    catch(Exception ex){enable.Checked=false;MessageBox.Show("Cannot open "+device.Name+". "+ex.Message,"Input activity");}
-   }
-  };
- }
- public void CheckMeter(){float peak;if(meter==null)throw new Exception("Meter unavailable");meter.Peak(out peak);}
- public void Tick(){
-  try{
-   if(reader!=null)reader.Read(wave);
-   else if(meter!=null){float p;meter.Peak(out p);wave.Push(-p,p);}
-   else wave.Clear("Meter unavailable");
-  }catch(Exception){
-   enable.Checked=false;enable.Enabled=false;
-   if(meter!=null)Marshal.ReleaseComObject(meter);
-   meter=null;wave.Clear("Disconnected");
-  }
- }
- protected override void Dispose(bool disposing){
-  if(disposing){
-   if(reader!=null)reader.Dispose();
-   if(meter!=null)Marshal.ReleaseComObject(meter);
-   reader=null;meter=null;
-  }
-  base.Dispose(disposing);
- }
-}
 partial class Mixer {
- TraceView masterTrace=new TraceView();
- partial void AddMasterMeter(Panel panel){Place(masterTrace,165,6,119,30,panel);}
- partial void ResetMasterMeter(){masterTrace.Clear(null);}
- Panel inputs=new Panel();
- Timer pulse=new Timer{Interval=40};
- Dictionary<TraceView,string> traces=new Dictionary<TraceView,string>();
- Dictionary<PeakMeter,string> meters=new Dictionary<PeakMeter,string>();
- Panel playback=new Panel();
- Label description;
- Dictionary<string,TraceView> routes=new Dictionary<string,TraceView>();
- Dictionary<PeakMeter,string> sources=new Dictionary<PeakMeter,string>();
-
- int failures;
- CheckBox releasePins=new CheckBox();
- HashSet<string> elsewhere=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
- string routeError;
- partial void PrepareRoutes(Preset preset){
-  routeError=null;elsewhere.Clear();countdown=0;
-  if(!releasePins.Checked)return;
-  releasePins.Checked=false;
-  var names=preset.Channels.Where(c=>c.Include).Select(c=>c.Name).ToArray();
-  if(names.Length==0){routeError="No apps checked. Check app rows to move them from Elgato.";return;}
-  try{AppRoutes.ReleasePins(names);}
-  catch(Exception ex){routeError="App routing failed. "+ex.Message;}
- }
- partial void ReportRoutes(){
-  if(routeError!=null)status.Text=routeError;
-  else if(elsewhere.Count>0)status.Text="Other outputs still in use by "+string.Join(", ",elsewhere)+". Check Windows mixer and Wave Link.";
- }
+ readonly Timer pulse=new Timer{Interval=40};
+ readonly Dictionary<PeakMeter,string> meters=new Dictionary<PeakMeter,string>();
+ readonly Dictionary<PeakMeter,string> sources=new Dictionary<PeakMeter,string>();
  int countdown;
- partial void AddTrace(Panel row,string name){
-  var view=Place(new TraceView(),192,10,104,30,row);
-  traces.Add(view,name);
-  view.Disposed+=(s,e)=>traces.Remove(view);
- }
  DateTime lastScan;
  partial void VisitPlaying(string name,Action<Volume> change){
   if(!meters.Values.Any(x=>Same(name,x))&&(DateTime.UtcNow-lastScan).TotalMilliseconds>250)ScanSessions();
@@ -209,33 +107,26 @@ partial class Mixer {
  }
  void ScanSessions(){
   lastScan=DateTime.UtcNow;
-  ClearMeters();failures=0;
-  elsewhere.Clear();
-  var levels=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  var labels=new Dictionary<string,string>();
-  var active=new HashSet<string>();
+  ClearMeters();
   var devices=Audio.Outputs();
+  var levels=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   BeginGraphScan(devices.Where(d=>!Routing.Virtual(d)).ToList());
   foreach(var d in devices){
    string key=d.Id;
    if(!Routing.Virtual(d)){
-    labels[key]=d.Name;
-    try{sources.Add(Audio.Open<PeakMeter>(key),key);}
-    catch(Exception){failures++;}
+    try{sources.Add(Audio.Open<PeakMeter>(key),key);}catch(COMException){}
    }
-   var apps=new HashSet<string>();
    try{
     Audio.Visit(key,(name,id,v)=>{
-     if(Same(name,"System sounds")){
-      if(key!=consoleId)return;
-      int state;((Control)v).State(out state);
-      if(state==1)apps.Add(name);
-     }else apps.Add(name);
+     if(Same(name,"System sounds")&&key!=consoleId)return;
      GraphSession(name,key,v);
-     Action<Level> show;
-     if(rowLevels.TryGetValue(name,out show)&&levels.Add(name))show(Audio.Read(v));
-     if(running!=null&&key!=running.DeviceId&&!name.StartsWith("Elgato.",StringComparison.OrdinalIgnoreCase)&&
-        (Routing.Virtual(d)||running.Channels.Exists(c=>Same(name,c.Name))))elsewhere.Add(name);
+     if(levels.Add(name)){
+      var channel=draft.Channels.Find(c=>!c.Include&&Same(c.Name,name));
+      if(channel!=null){
+       var level=Audio.Read(v);
+       channel.Value=level.Value;channel.Muted=level.Muted;
+      }
+     }
      if(!(v is PeakMeter))return;
      var ptr=Marshal.GetIUnknownForObject(v);
      try{
@@ -243,54 +134,23 @@ partial class Mixer {
       meters.Add(meter,name);
      }finally{Marshal.Release(ptr);}
     },true,key==consoleId);
-   }catch(Exception){failures++;}
-   if(apps.Count>0&&labels.ContainsKey(key)){
-    active.Add(key);
-    labels[key]+="  ·  "+string.Join(", ",apps);
-   }
+   }catch(COMException){countdown=5;}
   }
-  foreach(var key in routes.Keys.Except(labels.Keys).ToList()){
-   routes[key].Parent.Dispose();routes.Remove(key);
-  }
-  playback.SuspendLayout();
-  int y=0;
-  foreach(var key in labels.Keys.OrderByDescending(k=>active.Contains(k)).ThenBy(k=>labels[k])){
-   TraceView view;
-   if(!routes.TryGetValue(key,out view)){
-    var row=Place(new Panel(),0,y,298,61,playback);
-    Caption("",0,0,297,25,9,true,row);
-    view=Place(new TraceView(),0,26,296,28,row);
-    routes.Add(key,view);
-   }
-   view.Parent.Top=y+playback.AutoScrollPosition.Y;
-   view.Parent.Controls[0].Text=labels[key];
-   view.Parent.Controls[0].ForeColor=active.Contains(key)?accent:ink;
-   if(!sources.ContainsValue(key))view.Clear("Unavailable");
-   y+=61;
-  }
-  playback.ResumeLayout();
   FinishGraphScan();
  }
  void UpdateActivity(){
   ReadLiveMeters();
-  foreach(var item in inputs.Controls)if(item is InputStrip)((InputStrip)item).Tick();
   if(WindowState==FormWindowState.Minimized&&!applications.Values.Any(n=>n.Queued||n.Extras.Count>0)&&!microphones.Values.Any(n=>n.Monitor!=null))return;
   if(--countdown<=0){
    countdown=applications.Values.Any(n=>n.Queued)?10:40;
-   try{ScanSessions();}catch(Exception){failures++;}
+   try{ScanSessions();}catch(Exception ex){graph.Notify("Audio scan failed. "+ex.Message);}
   }
-  var sounding=new HashSet<string>();
   foreach(var pair in sources){
-   TraceView view;if(!routes.TryGetValue(pair.Value,out view))continue;
    try{
     float p;pair.Key.Peak(out p);
-    if(float.IsNaN(p))continue;
-    view.Push(-p,p);
-    Port sink;if(endpoints.TryGetValue(pair.Value,out sink))sink.Signal.Feed(p);
-    var selected=target.SelectedItem as Output;
-    if(selected!=null&&pair.Value==selected.Id)masterTrace.Push(-p,p);
-    if(p>0.00001f)sounding.Add(pair.Value);
-   }catch(COMException){view.Clear("Unavailable");}
+    Port sink;
+    if(!float.IsNaN(p)&&endpoints.TryGetValue(pair.Value,out sink))sink.Signal.Feed(p);
+   }catch(COMException){countdown=5;}
   }
   var peaks=new Dictionary<string,float>(StringComparer.OrdinalIgnoreCase);
   foreach(var pair in meters){
@@ -300,41 +160,12 @@ partial class Mixer {
    }catch(COMException){}
   }
   GraphTick(peaks);
-  foreach(var pair in traces){
-   float p;
-   if(peaks.TryGetValue(pair.Value,out p))pair.Key.Push(-p,p);
-   else pair.Key.Clear("Idle");
-  }
-  if(playback.Visible)description.Text="Signal on "+sounding.Count+" of "+routes.Count+" outputs. "+(failures>0?"Some meters unavailable.":"Green labels show open streams, which can be silent.");
  }
  partial void RefreshInputs(){
   countdown=0;
-  while(inputs.Controls.Count>0)inputs.Controls[0].Dispose();
-  try{
-   int y=0;
-   GraphInputs();
-   foreach(var device in Audio.Outputs(1).OrderBy(d=>d.Name.Contains("Elgato Virtual Audio"))){
-    Place(new InputStrip(device),0,y,298,86,inputs);y+=94;
-   }
-   if(y==0)Caption("No connected inputs",0,0,298,32,10,false,inputs);
-  }catch(Exception){Caption("Inputs unavailable. Try Refresh.",0,0,298,32,10,false,inputs);}
+  GraphInputs();
  }
  partial void SetupActivity(){
-  ClientSize=new Size(1240,690);
-  releasePins.Text="On Apply, reset checked running apps from Elgato to Windows default (persistent)";
-  Place(releasePins,244,550,355,62);
-  Place(new Panel{BackColor=paper},893,20,2,620);
-  Btn("Playback",913,20,145,()=>{inputs.Visible=false;playback.Visible=true;countdown=0;});
-  Btn("Inputs",1067,20,143,()=>{
-   playback.Visible=false;inputs.Visible=true;
-   description.Text="Checking a box opens that input for a detailed waveform. No audio is saved.";
-  });
-  Place(playback,913,146,322,468);playback.AutoScroll=true;
-  inputs.Visible=false;
-  description=Caption("Checking playback devices...",913,60,310,77);
-  Place(inputs,913,146,322,468);inputs.AutoScroll=true;
-  Caption("Orange indicates peaks near full scale.",913,612,318,38,9);
-
   pulse.Tick+=(s,e)=>UpdateActivity();
   Shown+=(s,e)=>pulse.Start();
   Disposed+=(s,e)=>{pulse.Dispose();ClearMeters();};

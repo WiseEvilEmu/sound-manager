@@ -36,7 +36,7 @@ partial class Mixer {
   file=System.IO.Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
   using(var m=new Mixer()){
    m.UpdateActivity();
-   m.target.SelectedItem=m.target.Items.Cast<Output>().First(x=>x.Id==Audio.Current(1));
+   m.SelectPresetOutput(m.outputs.First(x=>x.Id==Audio.Current(1)));
    var app=m.applications.Values.Single(n=>n.Processes.Contains(pid));
    string original=Audio.Current(1);
    var sink=m.endpoints[dest.Id];

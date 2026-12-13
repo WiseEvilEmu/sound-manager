@@ -16,7 +16,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  public Action<Port,int> ChangeGain;
  bool adjustingGain;
  public Action<Port> ToggleMeter,MeterOptions;
- public Action RefreshAudio,Editor;
+ public Action RefreshAudio;
  readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
  readonly Color[] palette={C(86,224,187),C(150,156,255),C(255,176,105),C(92,193,255),C(239,135,196),C(193,221,108)};
  readonly Font small=new Font("Segoe UI",9),bold=new Font("Segoe UI",10,FontStyle.Bold),title=new Font("Segoe UI",16,FontStyle.Bold),mono=new Font("Consolas",9),tiny=new Font("Consolas",8);
@@ -227,8 +227,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
  }
  Rectangle StopInputs{get{return new Rectangle(Width/2-121,85,242,30);}}
- Rectangle Presets{get{return new Rectangle(Width-170,17,138,36);}}
- Rectangle RefreshButton{get{return new Rectangle(Width-272,17,90,36);}}
+ Rectangle RefreshButton{get{return new Rectangle(Width-122,17,90,36);}}
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
   using(var b=new SolidBrush(C(38,45,57)))for(int x=16;x<Width;x+=22)for(int y=140;y<Height-52;y+=22)g.FillRectangle(b,x,y,2,2);
@@ -237,8 +236,8 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   int monitored=inputs.Count(n=>n.Monitor!=null||n.LiveMeter!=null);
   if(monitored>0)Chip(g,StopInputs,"Stop live inputs ("+monitored+")",true);
   else T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
-  T(g,"PRESET",mono,sub,Width/2-336,17,62,36);
-  Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
+  T(g,"PRESET",mono,sub,Width/2-270,17,62,36);
+  Chip(g,RefreshButton,"Refresh",false);
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
   T(g,"SOURCES",bold,text,32,85,83,30);
   T(g,apps.Count+" apps   ·   "+inputs.Count+" inputs",small,sub,120,85,177,30);
@@ -333,7 +332,6 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   if(AddButton.Contains(mouse)){adding=!adding;Notify(adding?"Add output mode. Drag to add a device or remove an extra cable.":"Move mode. Drag to replace all connections.");return;}
   if(groupButton.Contains(mouse)){EditGroup(null);return;}
-  if(Presets.Contains(mouse)){Editor();return;}
   if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
   if(n==null)return;
   if(n.Group!=null){

@@ -230,7 +230,7 @@ partial class Mixer {
    graph.Notify("System sounds follow the Windows default."+(n.Muted?" Click Muted to unmute.":""));
    return true;
   }
-  var device=target.Items.Cast<Output>().FirstOrDefault(d=>d.Id==dest.Id);
+  var device=outputs.FirstOrDefault(d=>d.Id==dest.Id);
   if(device==null||dest.Virtual||dest.Unavailable)throw new Exception("Refresh and choose an available physical output.");
   string prompt="Move System sounds to "+dest.Name+"?\n\nThis changes the Windows default. Games and other apps using it may move too. The communications device stays unchanged.\n\nThe destination uses its own notification volume. Save to keep the new default in this preset.";
   if(MessageBox.Show(this,prompt,"Change Windows default",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
@@ -241,12 +241,12 @@ partial class Mixer {
   foreach(var d in endpoints.Values)d.Default=d.Id==media;
   if(running!=null&&running.DeviceId!=media)Stop();
   if(media==device.Id){
-   SelectSystemOutput(device);
+   SelectPresetOutput(device);
    graph.Notify("System sounds and Windows default moved to "+dest.Name+". Save to keep this preset.");
   }else graph.Notify("System sounds moved to "+dest.Name+". Windows kept media separate. This change is live only.");
   return true;
  }
- void SelectSystemOutput(Output device){
+ void SelectPresetOutput(Output device){
   if(draft.DeviceId==device.Id)return;
   // Keep remembered master levels attached to their original hardware.
   if(draft.Master!=null){
@@ -257,8 +257,6 @@ partial class Mixer {
   draft.Outputs.RemoveAll(x=>x.Id==device.Id);
   draft.Master=saved==null?null:new Level{Value=saved.Value,Muted=saved.Muted};
   draft.DeviceId=device.Id;draft.DeviceName=device.Name;dirty=true;
-  loading=true;
-  try{SelectDevice();}finally{loading=false;}
  }
  void Connect(Port n,Port dest){
   if(n.Group!=null){Run(()=>RouteGroup(n,dest));return;}
@@ -306,7 +304,7 @@ partial class Mixer {
   try{
    if(n.Output){
     var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
-    n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);ReadMaster();return;
+    n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);return;
    }
    if(mute)n.Muted=!n.Muted;else n.Volume=value;
    if(n.Input){
@@ -314,7 +312,7 @@ partial class Mixer {
     return;
    }
    SetAppLevel(n,value,n.Muted,mute);
-   graph.Notify(status.Text);
+   graph.Notify(status);
   }catch(Exception e){graph.Notify(e.Message);}
  }
  bool SetAppLevel(Port n,int value,bool muted,bool mute){
@@ -344,9 +342,7 @@ partial class Mixer {
   graph.EditGroup=g=>Run(()=>EditGroup(g));
   graph.ToggleGroup=g=>{g.Expanded=!g.Expanded;dirty=true;graph.Reflow();};
   graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
-  graph.Editor=()=>{DrawRows();graph.Visible=false;};
-  Btn("Routing",348,19,120,()=>{graph.Visible=true;graph.BringToFront();graph.Focus();countdown=0;},true);
-  Controls.Add(graph);graph.BringToFront();
+  Controls.Add(graph);
   Disposed+=(s,e)=>{
    foreach(var n in microphones.Values)n.StopMeter();
    foreach(var n in microphones.Values.Concat(applications.Values))n.Disconnect();
