@@ -38,6 +38,10 @@ sealed class InputMonitor:IDisposable {
   object o;Guid guid=typeof(T).GUID;client.Service(ref guid,out o);return (T)o;
  }
  static void Close(object o){if(o!=null)Marshal.ReleaseComObject(o);}
+ internal static short ScaleSample(short sample,float gain){
+  float value=sample*gain;
+  return value>short.MaxValue?short.MaxValue:value<short.MinValue?short.MinValue:(short)value;
+ }
  void Run(){
   Client capture=null,render=null;Packets packets=null;RenderPackets writer=null;
   try{
@@ -68,7 +72,7 @@ sealed class InputMonitor:IDisposable {
       int used;render.Padding(out used);
       if(capacity-used>=n){
        float gain=Gain;
-       for(int i=0;i<n*2;i++)samples[i]=(short)(samples[i]*gain);
+       for(int i=0;i<n*2;i++)samples[i]=ScaleSample(samples[i],gain);
        writer.Buffer(n,out ptr);
        try{Marshal.Copy(samples,0,ptr,2*n);}finally{writer.Release(n,0);}
        if(Frames<int.MaxValue-n)Frames+=n;

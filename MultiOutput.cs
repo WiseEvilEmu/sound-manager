@@ -80,7 +80,7 @@ partial class Mixer {
   if(n.Extras.Contains(sink.Id))return;
   if(n.Feeds.Count==0){n.Volume=Position(3);n.Muted=false;}
   n.Extras.Add(sink.Id);
-  n.Feeds.Add(sink.Id,new InputMonitor(n.Id,sink.Id,0,n.Muted?0:Gain(n.Volume)/100));
+  n.Feeds.Add(sink.Id,new InputMonitor(n.Id,sink.Id,0,MonitorGain(n)));
  }
  void StoreCopies(Port n){
   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
@@ -166,7 +166,7 @@ partial class Mixer {
     if(n.Input)peak=Math.Max(peak,Math.Max(feed.Left,feed.Right));
     else feed.Gain=n.Muted?0:1;
    }
-   if(n.Input)n.Signal.Feed(peak);
+   if(n.Input)n.InputPeak(peak);
   }
  }
 }

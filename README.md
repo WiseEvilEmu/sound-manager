@@ -4,6 +4,8 @@ Run SoundManager.exe on Windows. Wave Link is not required.
 
 ## Multiple outputs
 
+Each recording input has a **Gain** control from −24 to +24 dB. Drag it up or down, scroll in 1 dB steps, or right-click it to reset to 0 dB. Click **Save** to keep each input's gain in the preset. Gain affects the routing meter and all monitored outputs before the listening volume knob. It leaves Windows recording levels, other apps and the detailed waveform unchanged. Start at 0 dB and reduce gain if peaks stay in the red.
+
 Hover over a wire and click **−** to remove just that destination. On a collapsed group this affects every member connected to that output. Removing a primary app output promotes another connected output. Some apps need playback restarted before they move. Removing the last live app wire mutes the app and hides the wire until you unmute, reconnect or reload a preset. Windows retains the playback assignment. Saving the preset saves the mute setting. Removing the last input wire stops monitoring.
 
 Drag normally to move an app, input or group to a single output. Hold **Shift** while dragging to add another destination without replacing the first one. Alternatively, turn on **+ Add output** above the output column and drag normally. The button stays highlighted until you turn it off. Repeat on the same extra output to remove just that connection. A **+** marks an additional cable. To keep only one destination, turn off Add output and drag to that destination without Shift.

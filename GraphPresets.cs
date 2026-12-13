@@ -41,6 +41,7 @@ partial class Mixer {
  }
  partial void UpdatePicker(){
   if(graph==null)return;
+  foreach(var n in microphones.Values)RestoreGain(n,draft);
   while(choices.Items.Count>0)choices.Items[0].Dispose();
   foreach(var p in presets){
    var option=new ToolStripMenuItem(p.Name.Replace("&","&&"));
@@ -117,6 +118,7 @@ partial class Mixer {
   dirty=true;
  }
  partial void RecallGraph(Preset preset){
+  foreach(var n in microphones.Values)RestoreGain(n,preset);
   var devices=Audio.Outputs().Where(d=>!Routing.Virtual(d)).ToList();
   var missing=new List<string>();
   foreach(var level in preset.Outputs){

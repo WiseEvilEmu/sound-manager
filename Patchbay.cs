@@ -13,6 +13,8 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  bool adding,dragExtra;
  Rectangle AddButton{get{return new Rectangle(Width-295,85,144,30);}}
  public Action<Port,int,bool> Change;
+ public Action<Port,int> ChangeGain;
+ bool adjustingGain;
  public Action<Port> ToggleMeter,MeterOptions;
  public Action RefreshAudio,Editor;
  readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
@@ -83,7 +85,11 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  static Rectangle Dial(Port n){
   return Compact(n)?new Rectangle(n.Box.Left+303,n.Jack.Y-17,34,34):new Rectangle(n.Box.Left+297,n.Box.Top+11,48,48);
  }
- static Rectangle Mute(Port n){return new Rectangle(n.Box.Left+214,n.Box.Top+(Compact(n)?4:9),59,24);}
+ static Rectangle Mute(Port n){return new Rectangle(n.Box.Left+214,n.Box.Top+(Compact(n)?(n.Input?2:4):9),59,24);}
+ static Rectangle GainBox(Port n){
+  return new Rectangle(n.Box.X+16,n.Box.Y+(Compact(n)?(n.Box.Height+8)/2:41),91,Compact(n)?17:24);
+ }
+ static bool OnGain(Port n,Point p){return n!=null&&n.Input&&!n.Unavailable&&GainBox(n).Contains(p);}
  void Knob(Graphics g,Port n){
   Rectangle r=Dial(n);float sweep=270*n.Volume/100f;
   using(var p=new Pen(line,5))g.DrawArc(p,r,135,270);
@@ -101,15 +107,22 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  void Meter(Graphics g,Port n){
   int x=n.Box.X+18,y=n.Box.Y+(Compact(n)?(n.Box.Height+22)/2:42);
   var sig=n.Signal;
-  const int bars=52;
+  int bars=52;
+  if(n.Input){
+   var r=GainBox(n);
+   bool hot=OnGain(n,mouse)||turn==n&&adjustingGain;
+   Box(g,r,hot?C(22,64,60):bg,hot?mint:line,5);
+   T(g,"Gain "+n.GainDb.ToString("+0;-0;0")+" dB",mono,hot||n.GainDb!=0?mint:sub,r.X,r.Y,r.Width,r.Height,true);
+   bars=32;x+=100;
+  }
   for(int i=0;i<bars;i++){
-   Color c=i>=49?C(255,99,104):i>=41?amber:mint;
+   Color c=i>=bars*0.94f?C(255,99,104):i>=bars*0.78f?amber:mint;
    bool lit=i<sig.Level*bars||sig.Hold>0&&i==(int)(sig.Hold*(bars-1));
    using(var b=new SolidBrush(lit?c:Color.FromArgb(38,c)))g.FillRectangle(b,x+i*5,y,4,Compact(n)?7:11);
   }
   if(Compact(n))return;
-  foreach(int db in new[]{-60,-48,-36,-24,-12,-6,0}){
-   int dx=x+(db+60)*258/60;
+  foreach(int db in n.Input?new[]{-60,-48,-36,-24,-12,0}:new[]{-60,-48,-36,-24,-12,-6,0}){
+   int dx=x+(db+60)*(bars*5-2)/60;
    T(g,db.ToString(),tiny,db>=-6?amber:sub,dx-13,y+13,26,17,true);
   }
  }
@@ -129,7 +142,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(n.Input&&n.Monitor!=null)name="●  "+name;
   if(n.Group!=null)GroupTitle(g,n);
   else{
-   int offset=n.Input?30:0,ty=y+(Compact(n)?2:6);
+   int offset=n.Input?30:0,ty=y+(Compact(n)?(n.Input?0:2):6);
    if(n.Input){
     Box(g,new Rectangle(x+16,ty+5,25,18),C(22,48,50),C(48,120,109),4);
     T(g,"IN",mono,mint,x+16,ty+5,25,18,true);
@@ -291,7 +304,9 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(WillMute!=null&&WillMute(wireFrom,wireTo))
     hint+=wireFrom.Group==null?"   ·   Last output, this will mute the app":"   ·   Apps losing their last output will mute";
   }
-  T(g,wireFrom==null&&cable==null&&(hover==null||!hover.NeedsRestart)&&DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
+  bool gainHint=turn!=null&&adjustingGain||OnGain(hover,mouse);
+  if(gainHint)hint="Input gain   ·   Drag or scroll to adjust   ·   Right-click for 0 dB   ·   Affects the meter and all monitor outputs";
+  T(g,!gainHint&&wireFrom==null&&cable==null&&(hover==null||!hover.NeedsRestart)&&DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
   bool mismatch=left.Any(n=>n.NeedsRestart);
   T(g,mismatch?"!   Restart playback to switch":"★   Windows default",small,mismatch?amber:sub,Width-273,Height-43,241,42,true);
  }
@@ -301,6 +316,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   Focus();mouse=origin=e.Location;
   var n=Hit(mouse);
   if(e.Button==MouseButtons.Right){
+   if(OnGain(n,mouse)){ChangeGain(n,0);return;}
    if(n!=null&&n.Input&&!n.Unavailable&&n.Monitor==null&&Mute(n).Contains(mouse))MeterOptions(n);
    else if(n!=null&&!n.Output)Link(n,null);
    return;
@@ -326,22 +342,26 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    if(mouse.X<n.Box.Left+162&&mouse.Y<n.Box.Top+38){ToggleGroup(n.Group);return;}
   }
   if(n.Unavailable){Notify("This output is unavailable. Try Refresh.");return;}
+  if(OnGain(n,mouse)){turn=n;adjustingGain=true;initial=n.GainDb;Capture=true;return;}
   if(n.Input&&n.Monitor==null&&Mute(n).Contains(mouse)){ToggleMeter(n);Invalidate();return;}
   if(Mute(n).Contains(mouse)||Rectangle.Inflate(Dial(n),4,8).Contains(mouse)){
    if(n.Input&&n.Monitor==null){Notify("Connect an input before changing its monitor level.");return;}
    if(Mute(n).Contains(mouse))Change(n,n.Volume,true);
-   else{turn=n;initial=n.Volume;Capture=true;}
+   else{turn=n;adjustingGain=false;initial=n.Volume;Capture=true;}
   }else if(!n.Output){dragExtra=adding||(ModifierKeys&Keys.Shift)!=0;cable=n;Capture=true;}
   Invalidate();
  }
  protected override void OnMouseMove(MouseEventArgs e){
   mouse=e.Location;hover=Hit(mouse);
-  if(turn!=null){
+  if(turn!=null&&adjustingGain){
+   int delta=origin.Y-mouse.Y+mouse.X-origin.X;
+   ChangeGain(turn,initial+delta/((ModifierKeys&Keys.Shift)!=0?10:4));
+  }else if(turn!=null){
    int value=Math.Max(0,Math.Min(100,initial+(origin.Y-mouse.Y+mouse.X-origin.X)/((ModifierKeys&Keys.Shift)!=0?5:1)));
    if(value!=turn.Volume)Change(turn,value,false);
   }
   FindWire(mouse);
-  Cursor=wireFrom!=null?Cursors.Hand:hover==null?Cursors.Default:Dial(hover).Contains(mouse)?Cursors.SizeNS:Cursors.Hand;
+  Cursor=wireFrom!=null?Cursors.Hand:hover==null?Cursors.Default:Dial(hover).Contains(mouse)||OnGain(hover,mouse)?Cursors.SizeNS:Cursors.Hand;
   Invalidate();
  }
  protected override void OnMouseUp(MouseEventArgs e){
@@ -356,6 +376,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  protected override void OnMouseLeave(EventArgs e){hover=null;ClearWire();Invalidate();}
  protected override void OnMouseWheel(MouseEventArgs e){
   var n=Hit(e.Location);int delta=Math.Sign(e.Delta);
+  if(cable==null&&turn==null&&OnGain(n,e.Location)){ChangeGain(n,n.GainDb+delta);return;}
   if(cable==null&&n!=null&&Dial(n).Contains(e.Location)&&(!n.Input||n.Monitor!=null)){
    Change(n,Math.Max(0,Math.Min(100,n.Volume+delta)),false);return;
   }

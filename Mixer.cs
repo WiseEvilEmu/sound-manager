@@ -14,6 +14,10 @@ public class Channel:Level {
  public List<string> ExtraOutputs=new List<string>();
 }
 public class DeviceLevel:Level {public string Id;}
+public class InputGain {
+ public string Id;
+ public int Db;
+}
 public class GroupMember {
  public string Id,Name;
  public bool Input;
@@ -30,6 +34,7 @@ public class SourceGroup {
  }
 }
 public class Preset {
+ public List<InputGain> InputGains=new List<InputGain>();
  public List<SourceGroup> Groups=new List<SourceGroup>();
  public string Name,DeviceId,DeviceName;
  public Level Master;
@@ -40,6 +45,7 @@ public class Preset {
   var p=(Preset)MemberwiseClone();
   if(Master!=null)p.Master=new Level{Value=Master.Value,Muted=Master.Muted};
   p.Groups=Groups.Select(g=>g.Copy()).ToList();
+  p.InputGains=InputGains.Select(x=>new InputGain{Id=x.Id,Db=x.Db}).ToList();
   p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
   p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,ExtraOutputs=new List<string>(c.ExtraOutputs),Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
   return p;

@@ -23,6 +23,14 @@ sealed partial class Port {
  public bool Child;
  public bool Input,Output,Muted,Virtual,Default,Unavailable;
  public int Volume;
+ public int GainDb{get;private set;}
+ float inputScale=1;
+ public float InputScale{get{return inputScale;}}
+ public void SetGain(int db){
+  GainDb=Math.Max(-24,Math.Min(24,db));
+  inputScale=(float)Math.Pow(10,GainDb/20.0);
+ }
+ public void InputPeak(float peak){Signal.Feed(peak*InputScale);}
  public Rectangle Box;
  public Signal Signal=new Signal();
  public HashSet<string> Routes=new HashSet<string>();
@@ -93,7 +101,7 @@ partial class Mixer {
    if(n.LiveMeter==null)continue;
    try{
     float peak=n.LiveMeter.Read();
-    if(n.Monitor==null)n.Signal.Feed(peak);
+    if(n.Monitor==null)n.InputPeak(peak);
    }catch(Exception ex){
     n.StopMeter();graph.Notify(n.Name+" meter stopped. "+ex.Message);
    }
@@ -133,6 +141,26 @@ partial class Mixer {
   }
   node.Processes.Add(pid);node.Routes.Add(output);
  }
+ float MonitorGain(Port n){return n.Muted?0:n.InputScale*Gain(n.Volume)/100;}
+ void UpdateMonitorGain(Port n){
+  float gain=MonitorGain(n);
+  foreach(var feed in n.Feeds.Values)feed.Gain=gain;
+ }
+ void RestoreGain(Port n,Preset preset){
+  var setting=preset==null?null:preset.InputGains.Find(x=>x.Id==n.Id);
+  n.SetGain(setting==null?0:setting.Db);
+  UpdateMonitorGain(n);
+ }
+ void ChangeGain(Port n,int db){
+  if(!n.Input||n.Unavailable)return;
+  int old=n.GainDb;
+  n.SetGain(db);
+  if(old==n.GainDb)return;
+  UpdateMonitorGain(n);
+  draft.InputGains.RemoveAll(x=>x.Id==n.Id);
+  if(n.GainDb!=0)draft.InputGains.Add(new InputGain{Id=n.Id,Db=n.GainDb});
+  dirty=true;graph.Invalidate();
+ }
  void GraphInputs(){
   foreach(var meter in inputMeters.Keys)Marshal.ReleaseComObject(meter);
   inputMeters.Clear();
@@ -145,6 +173,7 @@ partial class Mixer {
    if(!microphones.TryGetValue(d.Id,out n)){
     n=new Port{Id=d.Id,Name=d.Name,Input=true,Volume=Position(3),Virtual=Routing.Virtual(d)};
     microphones.Add(d.Id,n);
+    RestoreGain(n,draft);
    }
    try{inputMeters.Add(Audio.Open<PeakMeter>(d.Id),d.Id);}catch(COMException){}
    if(d.Id==autoMeterId)OpenMeter(n);
@@ -173,7 +202,7 @@ partial class Mixer {
   foreach(var n in applications.Values){float p;peaks.TryGetValue(n.Name,out p);n.Signal.Feed(p);}
   foreach(var item in inputMeters){
    float p=0;try{item.Key.Peak(out p);}catch(COMException){}
-   var n=microphones[item.Value];if(n.Monitor==null&&n.LiveMeter==null)n.Signal.Feed(p);
+   var n=microphones[item.Value];if(n.Monitor==null&&n.LiveMeter==null)n.InputPeak(p);
   }
   UpdateCopies();
   Text=microphones.Values.Any(x=>x.Monitor!=null)?"Sound Manager  •  Input monitoring active":
@@ -234,7 +263,7 @@ partial class Mixer {
    }
    if(mute)n.Muted=!n.Muted;else n.Volume=value;
    if(n.Input){
-    foreach(var feed in n.Feeds.Values)feed.Gain=n.Muted?0:Gain(n.Volume)/100;
+    UpdateMonitorGain(n);
     return;
    }
    SetAppLevel(n,value,n.Muted,mute);
@@ -258,6 +287,7 @@ partial class Mixer {
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
   graph.Link=Connect;graph.Change=Turn;
+  graph.ChangeGain=ChangeGain;
   graph.ToggleMeter=ToggleMeter;
   graph.MeterOptions=MeterOptions;
   Shown+=(s,e)=>StartSavedMeter();

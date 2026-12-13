@@ -24,6 +24,19 @@ sealed partial class Patchbay {
   scrollA=100;Reflow();
   if(left.Last()!=visibleSources.Last()||left.Last().Box.Bottom>=Height-44)throw new Exception("Last source unreachable");
   foreach(var n in left)if(!n.Box.Contains(Dial(n))||!n.Box.Contains(Mute(n)))throw new Exception("Controls clipped");
+  scrollA=0;Reflow();
+  ChangeGain=(n,v)=>n.SetGain(v);
+  var box=GainBox(b);
+  if(!b.Box.Contains(box)||box.IntersectsWith(Mute(b)))throw new Exception("Gain layout");
+  int x=box.Left+12,y=box.Top+8;
+  OnMouseWheel(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.None,0,x,y,120));
+  if(b.GainDb!=1||scrollA!=0)throw new Exception("Gain wheel failed");
+  OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left,1,x,y,0));
+  OnMouseMove(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left,0,x,y-260,0));
+  OnMouseUp(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left,1,x,y-260,0));
+  if(b.GainDb!=24||b.Volume!=40)throw new Exception("Gain drag failed");
+  OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Right,1,x,y,0));
+  if(b.GainDb!=0||b.InputScale!=1)throw new Exception("Gain reset failed");
  }
 }
 partial class Mixer {
