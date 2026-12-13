@@ -1,0 +1,7 @@
+*.exe
+*.pdb
+smoke-*.xml*
+Presets.xml*
+# Local audio troubleshooting utilities
+Check.cs
+Probe.cs
