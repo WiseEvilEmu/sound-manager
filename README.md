@@ -1,80 +1,120 @@
 # Sound Manager
 
-Run SoundManager.exe on Windows. Wave Link is not required.
+Route Windows apps and microphones to speakers, headphones, or a stream. Drag wires to change the mix, watch the live meters, and save presets for different setups. Sound Manager runs independently of Wave Link.
+
+![Sound Manager routing graph. Discord, system sounds and WoW feed the headphones. Spotify feeds the speakers. A second wire sends WoW to Stream.](docs/images/routing.png)
+
+In this **Streaming** preset, you hear Discord and the game in your headphones. The audience gets only the game. Spotify plays through the speakers, and the microphone has no outgoing wire.
+
+[Get started](#get-started) · [Routing](#route-audio) · [Presets](#save-and-switch-presets) · [Microphones](#microphones) · [Groups](#manage-apps-and-groups) · [Streaming](#stream-to-obs-or-discord) · [Troubleshooting](#troubleshooting)
+
+## Get started
+
+If you already have `SoundManager.exe`, open it. To build from source, download or clone this repository on Windows and run these commands in PowerShell from the project folder. The build uses the 64-bit .NET Framework 4.x compiler.
+
+```powershell
+.\build.cmd
+.\SoundManager.exe
+```
+
+1. Start playback in an app. Find its card under **Sources** on the left. The segmented bar shows its peak level in dBFS.
+2. Drag the round connector on the card to a device under **Outputs** on the right. The star marks the Windows default.
+3. Drag the app knob up or down to balance it against other apps. The output knob changes the device’s master volume.
+4. Click **Save as…** and give the mix a name. Use **Save** for later changes.
+
+For a second mix, choose **Preset output** in the top dropdown, pick a different device, and click **Apply**. Adjust the wires, then use **Save as…** again to keep both mixes. Applying a preset changes the Windows defaults for media, notifications, and calls.
+
+## Route audio
+
+| To | Gesture |
+| --- | --- |
+| Move a source to one device | Drag to a physical output with **Add output** turned off. This replaces the source’s other wires. |
+| Keep the first device and add another | Hold **Shift** while dragging, or turn on **+ Add output**. A **+** on a wire marks an extra destination. |
+| Remove one connection | Hover over its wire and click the red **−**. |
+| Return an app to the Windows default | Right-click its source card. |
+| Fine-tune a level | Hold **Shift** while dragging a knob, or scroll over it. Choose **Knob response → Cubic** for finer control at low volumes. |
+| See more cards | Scroll the source and output columns independently. Hover over a card to highlight its wires. |
+
+![Hovering over the wire from WoW to Stream reveals a red minus. The separate wire to the headphones remains connected.](docs/images/remove-wire.png)
+
+Clicking **−** here stops the game audio going to Stream. You’ll still hear it in the headphones.
+
+If you remove an app’s primary connection, Sound Manager promotes another connected playback device when possible. Removing the last live playback wire mutes the app. Windows retains the assignment so you can unmute it. A Stream copy needs a playback device.
+
+**System sounds** follows the Windows notification device. Dragging it asks for confirmation because changing that default can also move games and media. This action leaves the communications device alone. System sounds has one destination and cannot be mirrored.
+
+## Save and switch presets
+
+![Preset menu with Streaming checked, options for output, levels and knob response, and commands to rename or delete the preset.](docs/images/presets.png)
+
+Select a preset in the dropdown to switch immediately. **Save \*** means you have unsaved changes. **Apply** uses the current edits without saving them. Discarding edits can leave live Windows settings in place.
+
+| Menu item | What it controls |
+| --- | --- |
+| **Preset output** | The default playback device to use when you apply this mix. |
+| **Preset levels** | Include the output volume and mute, capture current app levels, or choose which apps get their saved levels back. |
+| **Knob response** | Linear, Quadratic (default), or Cubic. This preference applies across presets. |
+| **Stop active preset** | Stop setting levels on new sessions. Current playback continues. |
+| **Rename preset…** / **Delete preset…** | Manage the checked preset. Renaming keeps unsaved edits. Deleting leaves playback in place. At least one preset must remain. |
+
+**What survives a restart?** Sound Manager restores the wires from the first preset matching the current Windows playback device. If none matches, choose a preset manually. Click **Apply** to recall the full mix, including saved levels.
+
+- A wire you drag to a specific device stays tied to that device. When you save a visible app with one automatically detected playback destination, it follows the preset default if it was using the Windows default. Otherwise it keeps its device.
+- Saved app wires stay visible while idle. Playback and extra copies resume when the app has an audio session.
+- Microphone wires, gain, monitor level, and mute are saved per preset. Group layout and app visibility are shared across presets.
+
+## Microphones
+
+![Wave:3 input card showing the IN badge, Meter button, gain at plus 3 dB, peak meter and monitor knob.](docs/images/microphone.png)
+
+**Check the signal.** Click **Meter** on an unconnected input to open it for live levels without sending audio anywhere. Click **Live** to stop. Right-click either button to enable or disable automatic metering for one microphone at startup. The microphone stays open while minimized.
+
+**Listen through headphones.** Drag the input to your headphones and confirm. Start with a low monitor level to avoid feedback. Shift-drag to add another destination. The knob controls all monitor feeds from that input.
+
+**Set gain.** Drag **Gain** or scroll in 1 dB steps from −24 to +24 dB. Right-click to reset to 0 dB. Gain affects the meter and monitor feeds before the knob. It leaves the Windows recording level unchanged. Reduce gain if peaks stay in the red.
+
+> [!IMPORTANT]
+> Saved microphone wires reopen automatically on preset recall and matching startup, including wires to Stream. **Stop live inputs** closes meters and monitors temporarily. To remove a send permanently, click **−** on its wire and **Save**. Right-click the input card to disconnect all its outputs.
+
+## Manage apps and groups
+
+Use **Manage apps** to pick a running app or enter a process name such as `Spotify.exe`. Click **Add**, then **Done** to keep it visible while idle. Uncheck an app to hide it, or choose **Show all**. Hidden apps keep playing and still respond to group controls. Sessions with the same process name share a setting.
+
+![Expanded Game and chat group with a 72 percent group knob, WoW at 58 percent and Discord at 72 percent.](docs/images/group.png)
+
+Click **+ Group**, name the group, select at least two sources, and click **Create group**. Click its name to expand or collapse it. Use **Edit** to change membership, rename, or ungroup.
+
+- The group knob shows the highest member setting and scales the others proportionally. In this example, lowering the group keeps the WoW knob below the Discord knob. The meter shows the strongest peak.
+- Group mute remembers which members were already muted. Grouping alone never opens a microphone.
+- Drag the group connector to route its members together. Removing a group wire affects every member connected to that output. Expand the group to change just one member.
 
 ## Stream to OBS or Discord
 
-With [VB-CABLE](https://vb-audio.com/Cable/) installed, click **Stream…** to locate the **Stream · VB-CABLE** output. If it is missing, **+ Stream** opens setup instructions. Drag an app, group or input to Stream to send a copy while keeping its existing playback. Select **CABLE Output (VB-Audio Virtual Cable)** as the recording input in the receiving app. Any app listening to this cable receives the same mix. Avoid sending the receiver back into its own mix.
+To recreate the game-only stream shown above, keep your headphones as the playback device and send a copy of the game through [VB-CABLE](https://vb-audio.com/Cable/).
 
-Keep Sound Manager running. Use **−** on the Stream wire to stop a send. An app needs a playback output to copy from. App sends can be saved with presets. Saved microphone sends reconnect automatically, including sends to Stream. Any app listening to CABLE Output can receive them. The cable return and alternate 16-channel endpoint stay out of the graph. Keep physical devices as your Windows defaults.
+1. Click **+ Stream** for setup instructions if the cable is missing. After installing the driver, restart Windows if needed and click **Refresh**.
+2. Click **Stream…** to locate **Stream · VB-CABLE**. Drag the game onto it. Stream automatically adds a copy, so the headphone wire stays connected.
+3. In OBS, Discord, or another receiving app, select **CABLE Output (VB-Audio Virtual Cable)** as the recording input.
+4. Check the receiving app’s meter, then click **Save** in Sound Manager. Keep Sound Manager running or minimized.
 
-## Multiple outputs
+Every app listening to **CABLE Output** receives the same mix. Leave the receiving app out of its own mix to prevent echo. Add a microphone wire to Stream only if you want those listeners to hear it.
 
-**System sounds** shows the Windows notification output even between alerts. Drag normally to another output and confirm the Windows default change. This can move games and media apps using the default. The drag leaves the communications role alone. Each destination has its own notification volume and mute. If Windows links notifications and media, **Save** keeps the new playback device in the preset. Applying a preset still switches all playback roles. System sounds supports one destination and cannot be mirrored with Shift-drag.
+## Troubleshooting
 
-Each recording input has a **Gain** control from −24 to +24 dB. Drag it up or down, scroll in 1 dB steps, or right-click it to reset to 0 dB. Click **Save** to keep each input's gain in the preset. Gain affects the routing meter and all monitored outputs before the listening volume knob. It leaves Windows recording levels and other apps unchanged. Start at 0 dB and reduce gain if peaks stay in the red.
+| Symptom | What to check |
+| --- | --- |
+| A wire moved but the sound didn’t | An amber **!** means Windows still reports the old output. Hover over the source, restart playback, and check **Windows mixer** and the app’s own output setting. |
+| An app is idle or missing | Start playback and click **Refresh**. Windows must expose an audio session before live metering and volume changes work. Check **Manage apps** for hidden entries. |
+| A saved device is missing | Reconnect it and click **Refresh**. Sound Manager matches exact device IDs. If the device was reinstalled with a new ID, reconnect the wire and save. |
+| A second output is silent or delayed | App copies require Windows process loopback support, available on Windows 11. Protected or exclusive audio may be silent. Wireless latency and independent device clocks can cause delay. |
+| Extra outputs stop when the window closes | Keep Sound Manager open or minimized for copies, microphone monitoring, and level changes on new sessions. Windows retains device settings and app assignments after exit. |
 
-Hover over a wire and click **−** to remove just that destination. On a collapsed group this affects every member connected to that output. Removing a primary app output promotes another connected output. Some apps need playback restarted before they move. Removing the last live app wire mutes the app and hides the wire until you unmute, reconnect or reload a preset. Windows retains the playback assignment. Saving the preset saves the mute setting. Removing the last input wire stops monitoring.
+## Files and development
 
-Drag normally to move an app, input or group to a single output. Hold **Shift** while dragging to add another destination without replacing the first one. Alternatively, turn on **+ Add output** above the output column and drag normally. The button stays highlighted until you turn it off. Repeat on the same extra output to remove just that connection. A **+** marks an additional cable. To keep only one destination, turn off Add output and drag to that destination without Shift.
+Sound Manager stores presets in `%LOCALAPPDATA%\Sound Manager\Presets.xml`. The previous save is in `Presets.xml.bak`. Audio is processed live and never written to disk.
 
-Windows handles the primary app route. Sound Manager uses Windows process loopback to copy that app’s audio to additional outputs, without writing it to disk. Keep the app open or minimized. Click **Save** to include extra app outputs in the preset and **Apply** to restore them. Idle apps wait until they play. Confirm new microphone connections before monitoring. All monitored destinations share the input knob. Use each output's master knob for its overall level.
+Run `.\test.cmd` for simulated mix checks, silent Windows routing and loopback tests, layout checks, and preset round trips. The hardware tests expect the configured playback devices to be available. They use temporary presets and a silent test app.
 
-Mirroring requires Windows 11 or a Windows build supporting process loopback. Protected audio or exclusive streams may be silent. Different device clocks, processing and wireless latency can cause delay or echo. This is live monitoring, not sample-synchronized playback. System sounds use the Windows default.
+Windows Core Audio handles session levels. Switching playback devices uses the undocumented Windows `IPolicyConfig` interface. Device and session changes happen separately, so a failed change can leave earlier adjustments in place.
 
-## Manage apps
-
-Click **Manage apps** beside Sources. Pick a running window or type a process name such as **ChatGPT.exe**, then click **Add** and **Done**. Added apps stay visible when idle. A new node can only show a signal or change live volume when Windows exposes an audio session under that name.
-
-Uncheck an app to hide it, check it again to restore it, or choose **Show all**. **Done** remembers the list across presets and restarts. **Cancel** discards list edits. Hiding leaves playback, routing and group controls intact. Newly detected apps still appear automatically.
-
-## Groups
-
-Click **+ Group** beside **Manage apps**. Name the group, check two or more sources and choose **Create group**. Group names, order, membership and expansion are saved automatically across every preset. Each source belongs to at most one group. Volume, mute, input gain and app routing remain specific to the preset. Click **Save** to keep those audio edits.
-
-- Click a group name to expand or collapse it. Use **Edit** to rename it, change membership or ungroup. Ungrouping leaves playback and routing intact.
-- The group knob shows the highest member knob position and scales the other members proportionally. The meter shows the strongest member peak. Group mute remembers which members were already muted. Expand the group to adjust individual levels and connections.
-- Drag the group connector to route members to one output. Right-click it to reset app assignments and disconnect input monitors. System sounds follow the Windows default. Disconnected inputs are skipped. Shift-drag adds an output across the group. Expand the group to change one member.
-- Grouping by itself never opens a microphone. When routing a group with inputs, confirm monitoring, choose No to route only apps, or cancel. Only currently monitored inputs respond to the group knob and mute. This controls the monitor feed, not the microphone sent to calls or recordings.
-
-## Quick presets
-
-Choose a preset from the top dropdown to load it and switch playback immediately. Save writes your edits to the selected preset. Save as creates a named copy. Apply recalls the current draft without saving. An asterisk marks unsaved changes. When switching with edits, choose whether to save, discard or cancel. Live audio changes can persist even when the draft is discarded.
-
-Use **Rename preset…** or **Delete preset…** at the bottom of the dropdown for the checked preset. Rename saves the new name immediately and keeps mix edits unsaved. Delete asks for confirmation, discards the selected draft and leaves playback in place. Deleting the active preset stops automatic adjustments for new sessions. The last preset cannot be deleted.
-
-Click **Save** after editing connections, volume or mute. Dragged app wires keep the exact device. Save also captures visible apps with a single Windows playback destination. Apps on the Windows default follow the preset default, while apps on another device keep that destination. Saved wires stay visible while idle. Extra outputs, including Stream, resume when playback starts. Group membership is shared, and each preset stores the individual members’ connections.
-
-## Microphone recall
-
-On startup, the first preset matching the current Windows playback device restores its app wires and microphone destinations, including Stream, with the stored microphone monitor level, mute and gain. If no preset matches, select the desired preset. Reconnect missing devices and click **Refresh**. For older presets, save once with the desired app wires visible and reconnect any missing microphone wires before saving. Loading a preset with no microphone connections stops those sends. A live meter alone does not send audio.
-
-Sound Manager uses exact device IDs. If an input or output is unavailable, reconnect it and click **Refresh** to retry. No substitute is selected. **Stop live inputs** temporarily closes monitoring until **Apply**, a preset change or restart. To remove a connection permanently, click **−** on the wire or right-click the input to disconnect all of its outputs, then save.
-
-- **Preset output** selects the device for the draft. Choose **Apply** to switch the Windows playback defaults for media, notifications and calls.
-- **Preset levels** lets you include the current output volume and mute, capture session levels from the selected device, and check which apps should have their levels restored. Use **Save** to keep changes.
-- **Knob response** changes the control curve. Quadratic is the default. Cubic gives finer control near zero. The setting is stored in Presets.xml.curve.
-- **Stop active preset** stops applying levels to new sessions. Current playback stays in place.
-
-## Routing view
-
-Sound Manager opens on a graph of Windows playback sessions. The left column combines apps and recording inputs marked **IN**. Detected apps stay listed when idle for the rest of the session. Source cards shrink to fit and scroll when necessary. Playback devices are on the right. The star marks the Windows multimedia default. Scroll each column independently, maximize for more rows, and hover over a node for details. Elgato virtual outputs are excluded from destination lists.
-
-- Drag an app's round connector onto an output card. Windows saves that app assignment across launches, including its communications role. Right-click an active app to return it to Windows default. An idle app waits for playback while Sound Manager stays open. Right-click to cancel a pending drag.
-- Wires show selected destinations immediately. Windows receives the assignment on drop for active apps and paused apps with an audio session. If no session exists, Sound Manager applies it when playback starts. An amber **!** means Windows still reports playback on another output. Hover over the app to see where, then restart playback if necessary.
-- Drag a knob up or down, hold Shift for finer steps, or use the wheel over the knob. The segmented meters show the strongest session peak per app in dBFS, with a short peak hold. Output knobs control device master volume. The preset dropdown controls knob response.
-- Click **Meter** on an unrouted input to open it for live levels without sending sound to an output. Click **Live** to stop for this session. Right-click either button to select one microphone for automatic metering at startup or disable it. This device preference is local to your Windows account and independent of presets. A live meter keeps the mic open while minimized. Windows may show its microphone indicator. Audio is never saved.
-- Drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Shift-drag to monitor on additional devices. The knob controls the monitor feed only. Right-click the source to disconnect monitoring. **Stop live inputs** closes all routing meters and monitors for this session. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Saved connections resume on preset recall.
-- **Windows mixer** opens Windows volume settings. If an app stays on a previous device, check its output assignment there and in the app itself.
-
-## Playback and storage
-
-Output knobs control device master levels. Sound Manager remembers edits per device. External volume changes update the display only. Each preset has one default playback device and can include additional destinations per app. App sessions with the same process name share a setting.
-
-Keep Sound Manager open to apply saved levels to new sessions. Closing the app stops monitoring and extra output copies. Windows device settings and app assignments remain in place.
-
-Presets are stored in %LOCALAPPDATA%\Sound Manager\Presets.xml after the first save. The preceding save is kept as Presets.xml.bak. No installer, network access or startup service is required.
-
-## Development
-
-Run build.cmd to compile using the Windows .NET Framework 4.x compiler. Run test.cmd for a silent two-output loopback and recall test, simulated control tests and a silent knob and drag test that adjusts only its own session and restores its default route, plus a read-only audio capture and temporary-file roundtrip check on the two configured devices. Windows Core Audio handles session levels. Default playback selection uses the undocumented Windows IPolicyConfig interface, which may change with OS updates. Switching and session writes are separate operations. If a write fails, earlier changes can remain applied.
+The screenshots show the Windows interface with example routes and simulated meter levels.
