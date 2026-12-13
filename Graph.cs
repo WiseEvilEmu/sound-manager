@@ -97,6 +97,7 @@ partial class Mixer {
  void FinishGraphScan(){
   if(graph==null)return;
   foreach(var n in applications.Values.ToList()){
+   if(!n.Muted)n.Detached=false;
    if(n.Queued&&n.Processes.Count>0){
     n.Queued=false;
     Port dest;
@@ -140,10 +141,12 @@ partial class Mixer {
    }
    if(Same(n.Name,"System sounds"))throw new Exception("System sounds use the Windows default. Select a preset to change it.");
    if(n.Processes.Count==0){
+    n.Detached=false;
     n.Requested=dest==null?null:dest.Id;n.Queued=dest!=null;
     graph.Notify(n.Queued?"Waiting for "+n.Name+" to play. Keep Sound Manager open.":"Pending connection cancelled.");return true;
    }
    using(var policy=new AppPolicy())policy.Route(n.Processes,dest==null?null:dest.Id);
+   n.Detached=false;
    n.Requested=dest==null?Audio.Current(1):dest.Id;n.Queued=false;countdown=2;
    graph.Notify(n.Name+" assigned to "+(dest==null?"Windows default":dest.Name)+". If the old route stays solid, restart playback.");
    return true;
@@ -161,13 +164,19 @@ partial class Mixer {
     foreach(var feed in n.Feeds.Values)feed.Gain=n.Muted?0:Gain(n.Volume)/100;
     return;
    }
-   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
-   if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
-   if(!mute)c.Value=Gain(n.Volume);
-   c.Muted=n.Muted;c.Include=true;dirty=true;
-   AdjustApp(c,mute);
+   SetAppLevel(n,value,n.Muted,mute);
    graph.Notify(status.Text);
   }catch(Exception e){graph.Notify(e.Message);}
+ }
+ bool SetAppLevel(Port n,int value,bool muted,bool mute){
+   var c=draft.Channels.Find(x=>Same(x.Name,n.Name));
+   if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
+   if(!mute)c.Value=Gain(value);
+   c.Muted=muted;c.Include=true;dirty=true;
+   bool applied=AdjustApp(c,mute);
+   n.Muted=muted;
+   if(!muted)n.Detached=false;
+   return applied;
  }
  partial void SetupGraph(){
   FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;
@@ -176,6 +185,8 @@ partial class Mixer {
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
   graph.Link=Connect;graph.Change=Turn;
+  graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
+  graph.WillMute=WillMute;
   graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
   graph.EditGroup=g=>Run(()=>EditGroup(g));
   graph.ToggleGroup=g=>{g.Expanded=!g.Expanded;dirty=true;graph.Reflow();};

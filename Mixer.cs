@@ -120,7 +120,7 @@ partial class Mixer:Form {
   dirty=true;DrawRows();status.Text="Captured "+levels.Count+" apps on the selected output. Save to keep these settings.";
  }
  partial void VisitPlaying(string name,Action<Volume> change);
- void AdjustApp(Channel c,bool muteOnly){
+ bool AdjustApp(Channel c,bool muteOnly){
   int changed=0,failed=0;
   Action<Volume> change=v=>{
    try{
@@ -143,7 +143,8 @@ partial class Mixer:Form {
    status.Text=failed>0?c.Name+" could not update every session. Check Windows mixer.":
     changed==0?c.Name+" has no audio session. Start playback and apply the preset.":
     c.Name+" updated live. Save to keep these settings.";
-  }catch(Exception ex){status.Text=c.Name+" could not update. "+ex.Message;}
+   return changed>0&&failed==0;
+  }catch(Exception ex){status.Text=c.Name+" could not update. "+ex.Message;return false;}
  }
  readonly Dictionary<string,Action<Level>> rowLevels=new Dictionary<string,Action<Level>>(StringComparer.OrdinalIgnoreCase);
  // Store the actual session gain in percent, including fractions. Only the

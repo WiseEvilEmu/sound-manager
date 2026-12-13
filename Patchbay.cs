@@ -6,7 +6,10 @@ using System.Linq;
 using System.Windows.Forms;
 
 sealed partial class Patchbay:System.Windows.Forms.Control {
- public Action<Port,Port> Link,Extra;
+ public Action<Port,Port> Link,Extra,Unlink;
+ public Func<Port,Port,bool> WillMute;
+ Port wireFrom,wireTo;
+ Point minus,wireStart,wireEnd;
  bool adding,dragExtra;
  Rectangle AddButton{get{return new Rectangle(Width-295,85,144,30);}}
  public Action<Port,int,bool> Change;
@@ -55,6 +58,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   for(int i=0;i<right.Count;i++){
    var n=right[i];n.Box=new Rectangle(Width-32-w,top+step*i,w,86);n.Color=mint;
   }
+  if(!ValidWire())ClearWire();
   Invalidate();
  }
  static GraphicsPath Round(Rectangle r,int radius){
@@ -113,24 +117,75 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(n.Group!=null)GroupTitle(g,n);
   else T(g,(n.Child?"└  ":"")+name,bold,n.Default?mint:text,x+17,y+6,193,29);
   bool idle=n.Group==null&&!n.Output&&!n.Input&&n.Routes.Count==0;
-  string tag=n.Muted?"Muted":n.Input&&n.Monitor==null?"Off":"Mute";
+  string tag=n.Detached?"Unmute":n.Muted?"Muted":n.Input&&n.Monitor==null?"Off":"Mute";
   var m=Mute(n);
   Box(g,m,n.Muted?C(84,42,53):bg,n.Muted?C(151,68,76):line,6);
   T(g,tag,small,n.Muted?C(255,147,151):sub,m.X,m.Y,m.Width,m.Height,true);
-  if(n.Unavailable)T(g,"Disconnected",mono,sub,x+17,y+37,250,32);
+  if(n.Detached)T(g,"Disconnected · Unmute to restore",mono,sub,x+17,y+37,275,32);
+  else if(n.Unavailable)T(g,"Disconnected",mono,sub,x+17,y+37,250,32);
   else if(idle)T(g,n.Queued?"Waiting for playback":"Idle",mono,sub,x+17,y+37,250,32);
   else Meter(g,n);
   Knob(g,n);
   var j=n.Jack;
   using(var b=new SolidBrush(bg))g.FillEllipse(b,j.X-9,j.Y-9,18,18);
   using(var p=new Pen(n.Color,2))g.DrawEllipse(p,j.X-8,j.Y-8,16,16);
-  if(hit||n.Routes.Count>0||n.Output&&left.Any(a=>a.Connected.Contains(n.Id)))
+  if(hit||n.Connected.Any()||n.Output&&left.Any(a=>a.Connected.Contains(n.Id)))
    using(var b=new SolidBrush(n.Color))g.FillEllipse(b,j.X-4,j.Y-4,8,8);
  }
- void Wire(Graphics g,Point a,Point b,Color c,bool pending,bool hot){
+ static GraphicsPath CablePath(Point a,Point b){
   int dx=(int)((b.X-a.X)*0.52);
-  using(var path=new GraphicsPath()){
-   path.AddBezier(a,new Point(a.X+dx,a.Y),new Point(b.X-dx,b.Y),b);
+  var path=new GraphicsPath();
+  path.AddBezier(a,new Point(a.X+dx,a.Y),new Point(b.X-dx,b.Y),b);
+  return path;
+ }
+ static IEnumerable<string> Pending(Port n){
+  return n.Members==null?n.Waiting:n.Members.SelectMany(m=>m.Waiting).Distinct().Except(n.Connected);
+ }
+ bool ValidWire(){
+  return wireFrom!=null&&left.Contains(wireFrom)&&right.Contains(wireTo)&&
+   (wireFrom.Group==null||!wireFrom.Group.Expanded)&&wireFrom.Jack==wireStart&&wireTo.Jack==wireEnd&&
+   (wireFrom.Connected.Contains(wireTo.Id)||Pending(wireFrom).Contains(wireTo.Id));
+ }
+ void ClearWire(){
+  if(wireFrom==null)return;
+  wireFrom=wireTo=null;Cursor=Cursors.Default;
+ }
+ bool OverMinus(Point p){
+  int x=p.X-minus.X,y=p.Y-minus.Y;
+  return wireFrom!=null&&x*x+y*y<=144;
+ }
+ void FindWire(Point p){
+  if(hover!=null||cable!=null||turn!=null){ClearWire();return;}
+  if(OverMinus(p)&&ValidWire())return;
+  ClearWire();
+  if(p.X<w+50||p.X>Width-w-50)return;
+  // Project onto the nearest visible curve, including gaps in dashed wires.
+  float best=81;
+  foreach(var n in left){
+   if(n.Group!=null&&n.Group.Expanded)continue;
+   foreach(var id in n.Connected.Concat(Pending(n))){
+    var d=right.Find(x=>x.Id==id);
+    if(d==null)continue;
+    using(var path=CablePath(n.Jack,d.Jack)){
+     path.Flatten();
+     var points=path.PathPoints;
+     for(int i=1;i<points.Length;i++){
+      var a=points[i-1];float dx=points[i].X-a.X,dy=points[i].Y-a.Y;
+      float length2=dx*dx+dy*dy;
+      if(length2==0)continue;
+      float t=Math.Max(0,Math.Min(1,((p.X-a.X)*dx+(p.Y-a.Y)*dy)/length2));
+      float x=a.X+t*dx,y=a.Y+t*dy;
+      float dist=(x-p.X)*(x-p.X)+(y-p.Y)*(y-p.Y);
+      if(dist>best)continue;
+      best=dist;minus=Point.Round(new PointF(x,y));
+      wireFrom=n;wireTo=d;wireStart=n.Jack;wireEnd=d.Jack;
+     }
+    }
+   }
+  }
+ }
+ void Wire(Graphics g,Point a,Point b,Color c,bool pending,bool hot){
+  using(var path=CablePath(a,b)){
    using(var p=new Pen(bg,8))g.DrawPath(p,path);
    using(var p=new Pen(c,hot?4:2.5f)){
     if(pending)p.DashStyle=DashStyle.Dash;
@@ -171,8 +226,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
      if(d!=null)T(g,"→ "+d.Name,small,n.Color,n.Jack.X+18,n.Jack.Y-12,Width-855,24);
     }
    }
-   var requests=n.Members??new List<Port>{n};
-   foreach(var pending in requests.SelectMany(m=>m.Waiting).Distinct()){
+   foreach(var pending in Pending(n)){
     var dest=right.Find(d=>d.Id==pending);
     if(dest!=null)Wire(g,n.Jack,dest.Jack,amber,true,false);
    }
@@ -184,7 +238,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    var extra=n.Members==null?n.Extras.AsEnumerable():n.Members.SelectMany(p=>p.Extras).Distinct();
    foreach(string id in extra){
     var dest=right.Find(d=>d.Id==id);
-    if(dest==null)continue;
+    if(dest==null||(n==wireFrom&&dest==wireTo))continue;
     Point a=n.Jack,b=dest.Jack;
     int x=a.X+(int)((b.X-a.X)*0.606),y=a.Y+(int)((b.Y-a.Y)*0.705);
     var color=n.Connected.Contains(id)?n.Color:amber;
@@ -192,13 +246,20 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
     T(g,"+",bold,color,x-10,y-11,20,20,true);
    }
   }
+  if(ValidWire()){
+   bool pending=!wireFrom.Connected.Contains(wireTo.Id);
+   Wire(g,wireStart,wireEnd,pending?amber:wireFrom.Color,pending,true);
+   using(var b=new SolidBrush(bg))g.FillEllipse(b,minus.X-15,minus.Y-15,30,30);
+   using(var b=new SolidBrush(C(213,63,81)))g.FillEllipse(b,minus.X-12,minus.Y-12,24,24);
+   using(var pen=new Pen(Color.White,3))g.DrawLine(pen,minus.X-6,minus.Y,minus.X+6,minus.Y);
+  }else ClearWire();
   foreach(var n in left.Concat(right))Node(g,n);
   if(left.Count==0)T(g,"No sources available",small,sub,32,top,w,45,true);
   int count=visibleSources.Count;
   int total=outputs.Count;
   if(count>Rows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+"  ↕",mono,sub,383,85,111,30,true);
   if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-151,85,108,30,true);
-  string hint="Drag to move   ·   Shift-drag to add or remove an output   ·   Right-click to reset   ·   ★ Default";
+  string hint="Drag to move   ·   Shift-drag to add   ·   Hover a wire and click − to remove   ·   Right-click to reset   ·   ★ Default";
   if(hover!=null){
    hint=(hover.Virtual?"Virtual  /  ":"")+hover.Name+"    /    "+(hover.Output?"Master volume":hover.Input?(hover.Monitor==null?"Drag to an output to monitor":"Right-click to disconnect"):string.Join(", ",outputs.Where(d=>hover.Connected.Contains(d.Id)).Select(d=>d.Name)));
    if(hover.Output)hint+="   ·   "+string.Join(", ",apps.Concat(inputs).Where(n=>n.Connected.Contains(hover.Id)).Select(n=>n.Name));
@@ -208,7 +269,12 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(hover!=null&&hover.Extras.Count>0)hint+="   ·   Shift-drag an extra output again to remove it";
   if(hover!=null&&Dial(hover).Contains(mouse))hint="Drag up or down to adjust volume. Hold Shift for fine control.";
   if(cable!=null)hint=dragExtra?"Add or remove an extra output":"Move to one output   ·   Hold Shift to add instead";
-  T(g,cable==null&&DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
+  if(wireFrom!=null){
+   hint="Remove   "+wireFrom.Name+"   →   "+wireTo.Name;
+   if(WillMute!=null&&WillMute(wireFrom,wireTo))
+    hint+=wireFrom.Group==null?"   ·   Last output, this will mute the app":"   ·   Apps losing their last output will mute";
+  }
+  T(g,wireFrom==null&&cable==null&&DateTime.UtcNow<until?notice:hint,small,text,32,Height-43,Width-335,42);
   T(g,"●  Active",small,mint,Width-273,Height-43,95,42);
   T(g,"- -  Pending",small,amber,Width-171,Height-43,120,42);
  }
@@ -219,6 +285,11 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   var n=Hit(mouse);
   if(e.Button==MouseButtons.Right){if(n!=null&&!n.Output)Link(n,null);return;}
   if(e.Button!=MouseButtons.Left)return;
+  if(OverMinus(mouse)&&ValidWire()){
+   var source=wireFrom;var sink=wireTo;
+   ClearWire();Invalidate();Unlink(source,sink);return;
+  }
+  ClearWire();
   if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitor!=null)){
    foreach(var input in inputs.Where(i=>i.Monitor!=null))input.Disconnect();
    Notify("All input monitoring stopped.");return;
@@ -249,7 +320,8 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    int value=Math.Max(0,Math.Min(100,initial+(origin.Y-mouse.Y+mouse.X-origin.X)/((ModifierKeys&Keys.Shift)!=0?5:1)));
    if(value!=turn.Volume)Change(turn,value,false);
   }
-  Cursor=hover==null?Cursors.Default:Dial(hover).Contains(mouse)?Cursors.SizeNS:Cursors.Hand;
+  FindWire(mouse);
+  Cursor=wireFrom!=null?Cursors.Hand:hover==null?Cursors.Default:Dial(hover).Contains(mouse)?Cursors.SizeNS:Cursors.Hand;
   Invalidate();
  }
  protected override void OnMouseUp(MouseEventArgs e){
@@ -261,7 +333,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   Invalidate();
  }
  protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)turn=cable=null;}
- protected override void OnMouseLeave(EventArgs e){hover=null;Invalidate();}
+ protected override void OnMouseLeave(EventArgs e){hover=null;ClearWire();Invalidate();}
  protected override void OnMouseWheel(MouseEventArgs e){
   var n=Hit(e.Location);int delta=Math.Sign(e.Delta);
   if(cable==null&&n!=null&&Dial(n).Contains(e.Location)&&(!n.Input||n.Monitor!=null)){

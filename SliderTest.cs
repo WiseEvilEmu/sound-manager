@@ -53,6 +53,11 @@ partial class Mixer {
      if(!app.Routes.Contains(id))throw new Exception("Graph missing active route");
      m.Turn(app,25,false);
      if(Math.Abs(Audio.Read(v).Value-6.25)>0.01)throw new Exception("Knob failed");
+     if(Audio.Read(v).Muted){app.Muted=true;m.Turn(app,25,true);}
+     m.RemoveWire(app,m.endpoints[id]);
+     if(!Audio.Read(v).Muted||app.Connected.Any())throw new Exception("Last output disconnect failed");
+     m.Turn(app,25,true);
+     if(Audio.Read(v).Muted||!app.Connected.Contains(id))throw new Exception("Wire restore failed");
     }finally{Audio.Write(v,before);}
     int pid=Process.GetCurrentProcess().Id;
     var dest=m.endpoints.Values.First(x=>!x.Virtual&&x.Id!=id);
@@ -60,6 +65,11 @@ partial class Mixer {
     using(var policy=new AppPolicy()){
      if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))throw new Exception("Test process already pinned");
      try{
+      node.Extras.Add(dest.Id);
+      m.RemoveWire(node,m.endpoints[id]);
+      if(node.Extras.Any()||!policy.Read(pid,1).Contains(dest.Id))throw new Exception("Promotion failed");
+      m.RemoveWire(node,dest);
+      if(!policy.Read(pid,1).Contains(id))throw new Exception("Pending removal failed");
       m.graph.ExerciseDrag(node,dest);
       for(int role=0;role<3;role++)if(!policy.Read(pid,role).Contains(dest.Id))throw new Exception("Assignment failed "+m.graph.Message);
       Console.WriteLine("Silent app dragged to "+dest.Name);

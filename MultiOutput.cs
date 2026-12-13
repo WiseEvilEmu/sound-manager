@@ -4,12 +4,13 @@ using System.Linq;
 using System.Windows.Forms;
 
 sealed partial class Port {
+ public bool Detached;
  // Routes comes from actual Windows playback sessions. Keep it independent
  // from the render clients owned by Sound Manager.
  public readonly HashSet<string> Extras=new HashSet<string>();
  public readonly Dictionary<string,InputMonitor> Feeds=new Dictionary<string,InputMonitor>();
  public IEnumerable<string> Connected{
-  get{return Routes.Union(Feeds.Values.Where(f=>f.Ready&&f.Frames>0).Select(f=>f.Destination));}
+  get{return Detached?Enumerable.Empty<string>():Routes.Union(Feeds.Values.Where(f=>f.Ready&&f.Frames>0).Select(f=>f.Destination));}
  }
  public IEnumerable<string> Waiting{
   get{return Extras.Concat(Requested==null?Enumerable.Empty<string>():new[]{Requested}).Except(Connected);}
@@ -26,6 +27,45 @@ sealed partial class Port {
  }
 }
 partial class Mixer {
+ Port Replacement(Port n,string id){
+  // Keep an existing assignment first, then promote a remaining mirror.
+  return new[]{n.Requested}.Concat(n.Routes).Concat(n.Extras)
+   .Where(x=>x!=null&&x!=id&&endpoints.ContainsKey(x))
+   .Select(x=>endpoints[x]).FirstOrDefault(x=>!x.Unavailable&&!x.Virtual);
+ }
+ bool WillMute(Port node,Port dest){
+  return (node.Members??new List<Port>{node}).Any(n=>!n.Input&&!n.Muted&&
+   n.Routes.Contains(dest.Id)&&Replacement(n,dest.Id)==null);
+ }
+ void RemoveWire(Port node,Port dest){
+  string id=dest.Id;
+  int muted=0,failed=0;
+  bool moving=false;
+  foreach(var n in node.Members??new List<Port>{node}){
+   if(!n.Connected.Contains(id)&&!n.Waiting.Contains(id))continue;
+   if(n.Input){n.StopCopy(id);continue;}
+   if(!n.Routes.Contains(id)&&n.Requested!=id){
+    n.StopCopy(id);StoreCopies(n);continue;
+   }
+   var next=Replacement(n,id);
+   if(next==null&&n.Routes.Contains(id)){
+    // Windows requires a playback device. Keep the assignment for unmute.
+    if(!SetAppLevel(n,n.Volume,true,true)){failed++;continue;}
+    n.Detached=true;n.Queued=false;n.Requested=null;
+    n.StopCopy(id);StoreCopies(n);muted++;
+    continue;
+   }
+   if(!SetRoute(n,next)){failed++;continue;}
+   n.StopCopy(id);
+   if(next!=null)n.StopCopy(next.Id);
+   RecordRoute(n,next);StoreCopies(n);
+   moving|=n.Routes.Contains(id);
+  }
+  if(node.Group!=null)Summarize(node);
+  graph.Notify(failed>0?"Could not remove every connection. Check the Windows mixer.":
+   node.Name+"   /   "+dest.Name+(moving?"   ·   Moving playback. Restart playback if the old wire stays solid.":" removed.")+
+   (muted>0?"   ·   Last output muted. Unmute to restore.":""));
+ }
  void StartInput(Port n,Port sink){
   if(n.Extras.Contains(sink.Id))return;
   if(n.Feeds.Count==0){n.Volume=Position(3);n.Muted=false;}
@@ -64,6 +104,10 @@ partial class Mixer {
     if(!n.Extras.Contains(dest.Id))continue;
     n.StopCopy(dest.Id);
    }else{
+    if(n.Detached){
+     if(SetRoute(n,dest)){RecordRoute(n,dest);changed++;}
+     continue;
+    }
     if(n.Extras.Contains(dest.Id)||n.Routes.Contains(dest.Id)||n.Requested==dest.Id)continue;
     if(n.Input)StartInput(n,dest);
     else{

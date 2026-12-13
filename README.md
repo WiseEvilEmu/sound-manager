@@ -4,6 +4,8 @@ Run SoundManager.exe on Windows. Wave Link is not required.
 
 ## Multiple outputs
 
+Hover over a wire and click **−** to remove just that destination. On a collapsed group this affects every member connected to that output. Removing a primary app output promotes another connected output. Some apps need playback restarted before they move. Removing the last live app wire mutes the app and hides the wire until you unmute, reconnect or reload a preset. Windows retains the playback assignment. Saving the preset saves the mute setting. Removing the last input wire stops monitoring.
+
 Drag normally to move an app, input or group to a single output. Hold **Shift** while dragging to add another destination without replacing the first one. Alternatively, turn on **+ Add output** above the output column and drag normally. The button stays highlighted until you turn it off. Repeat on the same extra output to remove just that connection. A **+** marks an additional cable. To keep only one destination, turn off Add output and drag to that destination without Shift.
 
 Windows handles the primary app route. Sound Manager uses Windows process loopback to copy that app’s audio to additional outputs, without writing it to disk. Keep the app open or minimized. Click **Save** to include extra app outputs in the preset and **Apply** to restore them. Idle apps wait until they play. Input monitoring requires confirmation and is never reopened automatically. All monitored destinations share the input knob. Use each output's master knob for its overall level.

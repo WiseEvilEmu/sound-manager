@@ -124,7 +124,7 @@ partial class Mixer {
    if(devices.Any(x=>x.Id==level.Id))Audio.Master(level.Id,(int)level.Value,level.Muted);
    else missing.Add("output level");
   }
-  foreach(var n in applications.Values){n.ClearCopies();n.Queued=false;n.Requested=null;}
+  foreach(var n in applications.Values){n.ClearCopies();n.Queued=false;n.Requested=null;n.Detached=false;}
   foreach(var c in preset.Channels.Where(x=>x.ExtraOutputs.Count>0)){
    var node=AppNode(c.Name);
    foreach(string id in c.ExtraOutputs){
