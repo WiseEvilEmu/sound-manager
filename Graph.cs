@@ -21,6 +21,8 @@ sealed partial class Port {
  public SourceGroup Group;
  public List<Port> Members;
  public bool Child;
+ public bool Hidden;
+ public bool Stream;
  public bool Input,Output,Muted,Virtual,Default,Unavailable;
  public int Volume;
  public int GainDb{get;private set;}
@@ -35,8 +37,8 @@ sealed partial class Port {
  public Signal Signal=new Signal();
  public HashSet<string> Routes=new HashSet<string>();
  public HashSet<int> Processes=new HashSet<int>();
- public string Requested;
- public bool Queued;
+ public string Requested,IdleTarget;
+ public bool Queued,ObservedDefault;
  public InputMonitor Monitor{get{return Feeds.Values.FirstOrDefault();}}
  public WaveReader LiveMeter;
  public void StopMeter(){
@@ -47,12 +49,13 @@ sealed partial class Port {
  public Point Jack{get{return new Point(Output?Box.Left:Box.Right,Box.Top+Box.Height/2);}}
  public void Disconnect(){
   ClearCopies();
-  Routes.Clear();Requested=null;Queued=false;
+  Routes.Clear();Requested=null;IdleTarget=null;Queued=false;ObservedDefault=false;
  }
 }
 partial class Mixer {
  int selfId=System.Diagnostics.Process.GetCurrentProcess().Id;
  Patchbay graph;
+ bool inputRecallEnabled;
  readonly Dictionary<string,Port> applications=new Dictionary<string,Port>(StringComparer.OrdinalIgnoreCase);
  readonly Dictionary<string,Port> endpoints=new Dictionary<string,Port>();
  readonly Dictionary<string,Port> microphones=new Dictionary<string,Port>();
@@ -110,7 +113,7 @@ partial class Mixer {
  Port AppNode(string name){
   Port n;
   if(!applications.TryGetValue(name,out n)){
-   n=new Port{Id=name,Name=name,Volume=Position(70)};
+   n=new Port{Id=name,Name=name,Volume=Position(70),Hidden=hiddenApps.Contains(name)};
    applications.Add(name,n);
   }
   return n;
@@ -120,18 +123,21 @@ partial class Mixer {
   string current=null;
   try{current=Audio.Current(1);}catch(COMException){}
   try{consoleId=Audio.Current(0);}catch(COMException){consoleId=null;}
-  foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();}
+  foreach(var n in applications.Values){n.Processes.Clear();n.Routes.Clear();n.IdleTarget=null;}
   foreach(var key in endpoints.Keys.Except(devices.Select(d=>d.Id)).ToList())endpoints.Remove(key);
   foreach(var d in devices){
    Port n;
    if(!endpoints.TryGetValue(d.Id,out n))endpoints.Add(d.Id,n=new Port{Id=d.Id,Output=true});
    n.Name=d.Name.Replace(" (Elgato Virtual Audio)","").Replace(" (Realtek(R) Audio)","").Replace("  )",")");
    n.Virtual=Routing.Virtual(d);n.Default=d.Id==current;
+   n.Stream=Routing.Stream(d);
+   if(n.Stream)n.Name="Stream  ·  VB-CABLE";
    try{var level=Audio.Master(d.Id);n.Volume=(int)level.Value;n.Muted=level.Muted;n.Unavailable=false;}
    catch(Exception){n.Unavailable=true;}
   }
   foreach(var c in draft.Channels){
    var n=AppNode(c.Name);n.Volume=Position(c.Value);n.Muted=c.Muted;
+   if(c.RouteId!=null&&!Same(c.Name,"System sounds"))n.IdleTarget=c.RouteId==""?draft.DeviceId:c.RouteId;
   }
   if(consoleId!=null&&endpoints.ContainsKey(consoleId))AppNode("System sounds").Routes.Add(consoleId);
  }
@@ -173,7 +179,8 @@ partial class Mixer {
  void GraphInputs(){
   foreach(var meter in inputMeters.Keys)Marshal.ReleaseComObject(meter);
   inputMeters.Clear();
-  var devices=Audio.Outputs(1);
+  // The cable's recording end is for the receiver. Never loop it back into the mix.
+  var devices=Audio.Outputs(1).Where(d=>!Routing.Cable(d)).ToList();
   foreach(string id in microphones.Keys.Except(devices.Select(d=>d.Id)).ToList()){
    microphones[id].StopMeter();microphones[id].Disconnect();microphones.Remove(id);
   }
@@ -193,12 +200,18 @@ partial class Mixer {
   // Keep discovered sources available for routing when playback stops.
   foreach(var n in applications.Values){
    if(!n.Muted)n.Detached=false;
+   // A short sound can finish between discovery and Save.
+   if(n.Routes.Count>0){
+    Port live;
+    n.ObservedDefault=!n.Hidden&&!n.Detached&&!Same(n.Name,"System sounds")&&
+     n.Routes.Count==1&&endpoints.TryGetValue(n.Routes.Single(),out live)&&live.Default&&!live.Stream;
+   }
+   if(n.ObservedDefault&&n.IdleTarget==null)n.IdleTarget=draft.DeviceId;
    if(n.Queued&&n.Processes.Count>0){
-    n.Queued=false;
     Port dest;
-    if(n.Requested!=null&&!endpoints.TryGetValue(n.Requested,out dest)){
-     graph.Notify("Output disconnected. Connect "+n.Name+" again.");n.Requested=null;
-    }else SetRoute(n,n.Requested==null?null:endpoints[n.Requested]);
+    // A saved USB or Bluetooth device may arrive after the playback session.
+    if(n.Requested==null)SetRoute(n,null);
+    else if(endpoints.TryGetValue(n.Requested,out dest)&&!dest.Unavailable)SetRoute(n,dest);
    }
    if(n.Requested!=null&&n.Routes.Count==1&&n.Routes.Contains(n.Requested))n.Requested=null;
    if(n.Requested!=null&&!n.Queued&&DateTime.UtcNow<n.CheckAfter)countdown=Math.Min(countdown,3);
@@ -230,7 +243,7 @@ partial class Mixer {
    graph.Notify("System sounds follow the Windows default."+(n.Muted?" Click Muted to unmute.":""));
    return true;
   }
-  var device=target.Items.Cast<Output>().FirstOrDefault(d=>d.Id==dest.Id);
+  var device=outputs.FirstOrDefault(d=>d.Id==dest.Id);
   if(device==null||dest.Virtual||dest.Unavailable)throw new Exception("Refresh and choose an available physical output.");
   string prompt="Move System sounds to "+dest.Name+"?\n\nThis changes the Windows default. Games and other apps using it may move too. The communications device stays unchanged.\n\nThe destination uses its own notification volume. Save to keep the new default in this preset.";
   if(MessageBox.Show(this,prompt,"Change Windows default",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
@@ -241,12 +254,12 @@ partial class Mixer {
   foreach(var d in endpoints.Values)d.Default=d.Id==media;
   if(running!=null&&running.DeviceId!=media)Stop();
   if(media==device.Id){
-   SelectSystemOutput(device);
+   SelectPresetOutput(device);
    graph.Notify("System sounds and Windows default moved to "+dest.Name+". Save to keep this preset.");
   }else graph.Notify("System sounds moved to "+dest.Name+". Windows kept media separate. This change is live only.");
   return true;
  }
- void SelectSystemOutput(Output device){
+ void SelectPresetOutput(Output device){
   if(draft.DeviceId==device.Id)return;
   // Keep remembered master levels attached to their original hardware.
   if(draft.Master!=null){
@@ -257,21 +270,21 @@ partial class Mixer {
   draft.Outputs.RemoveAll(x=>x.Id==device.Id);
   draft.Master=saved==null?null:new Level{Value=saved.Value,Muted=saved.Muted};
   draft.DeviceId=device.Id;draft.DeviceName=device.Name;dirty=true;
-  loading=true;
-  try{SelectDevice();}finally{loading=false;}
  }
  void Connect(Port n,Port dest){
+  if(dest!=null&&dest.Stream){Run(()=>ToggleCopy(n,dest,false));return;}
   if(n.Group!=null){Run(()=>RouteGroup(n,dest));return;}
   if(!n.Input&&Same(n.Name,"System sounds")){Run(()=>ConnectSystem(n,dest));return;}
   if(SetRoute(n,dest)&&!n.Input){n.ClearCopies();RecordRoute(n,dest);}
  }
  bool SetRoute(Port n,Port dest,bool confirmed=false){
   try{
+   if(dest!=null&&dest.Stream)throw new Exception("The stream is a copy destination. Keep a separate playback output.");
    if(n.Input){
-    if(dest==null){n.Disconnect();graph.Notify("Monitoring stopped for "+n.Name);return true;}
+    if(dest==null){n.Disconnect();RememberInput(n,true);graph.Notify("Monitoring stopped for "+n.Name+". Save to keep it disconnected.");return true;}
     if(dest.Virtual)throw new Exception("Choose a physical output to avoid virtual feedback loops.");
-    if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nThis opens the input until disconnected or closed. Use headphones to avoid feedback. Monitoring starts quietly.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
-    n.Disconnect();StartInput(n,dest);graph.Notify("Opening "+n.Name+"  /  Right-click the source to disconnect.");return true;
+    if(!confirmed&&MessageBox.Show(this,"Listen to "+n.Name+" on "+dest.Name+"?\n\nUse headphones to avoid feedback. Saving this connection will reopen the microphone automatically on startup and preset recall.","Connect input",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return false;
+    n.Disconnect();StartInput(n,dest,true);graph.Notify("Opening "+n.Name+"  /  Save to reconnect automatically.");return true;
    }
    if(Same(n.Name,"System sounds"))return false; // Never treat a shared Windows session as an app PID.
    // Paused apps can have a Windows session even without an active meter.
@@ -306,15 +319,16 @@ partial class Mixer {
   try{
    if(n.Output){
     var level=Audio.Master(n.Id,mute?(int?)null:value,mute?(bool?)!n.Muted:null);
-    n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);ReadMaster();return;
+    n.Volume=(int)level.Value;n.Muted=level.Muted;RememberOutput(n,level);return;
    }
    if(mute)n.Muted=!n.Muted;else n.Volume=value;
    if(n.Input){
     UpdateMonitorGain(n);
+    RememberInput(n);
     return;
    }
    SetAppLevel(n,value,n.Muted,mute);
-   graph.Notify(status.Text);
+   graph.Notify(status);
   }catch(Exception e){graph.Notify(e.Message);}
  }
  bool SetAppLevel(Port n,int value,bool muted,bool mute){
@@ -322,6 +336,7 @@ partial class Mixer {
    if(c==null){Add(n.Name,Gain(n.Volume),n.Muted,true);c=draft.Channels.Find(x=>Same(x.Name,n.Name));}
    if(!mute)c.Value=Gain(value);
    c.Muted=muted;c.Include=true;dirty=true;
+   if(!muted)c.Detached=false;
    bool applied=AdjustApp(c,mute);
    n.Muted=muted;
    if(!muted)n.Detached=false;
@@ -333,20 +348,28 @@ partial class Mixer {
   ClientSize=new Size(1240,Math.Max(660,Math.Min(740,Screen.FromControl(this).WorkingArea.Height-48)));
   graph=new Patchbay{Dock=DockStyle.Fill};
   SetupPicker();
+  graph.ManageApps=()=>Run(ManageApps);
+  graph.StreamSetup=()=>Run(StreamSetup);
+  Run(LoadApps);
   graph.Link=Connect;graph.Change=Turn;
   graph.ChangeGain=ChangeGain;
   graph.ToggleMeter=ToggleMeter;
   graph.MeterOptions=MeterOptions;
-  Shown+=(s,e)=>StartSavedMeter();
+  Shown+=(s,e)=>Run(()=>{
+   StartSavedMeter();
+   RestoreStartupWires();
+  });
   graph.Unlink=(n,d)=>Run(()=>RemoveWire(n,d));
   graph.WillMute=WillMute;
   graph.Extra=(n,d)=>Run(()=>ToggleCopy(n,d));
   graph.EditGroup=g=>Run(()=>EditGroup(g));
-  graph.ToggleGroup=g=>{g.Expanded=!g.Expanded;dirty=true;graph.Reflow();};
-  graph.RefreshAudio=()=>Run(()=>{RefreshDevices();countdown=0;graph.Notify("Devices refreshed");});
-  graph.Editor=()=>{DrawRows();graph.Visible=false;};
-  Btn("Routing",348,19,120,()=>{graph.Visible=true;graph.BringToFront();graph.Focus();countdown=0;},true);
-  Controls.Add(graph);graph.BringToFront();
+  graph.ToggleGroup=g=>Run(()=>ToggleExpanded(g));
+  graph.StopMonitoring=()=>{inputRecallEnabled=false;};
+  graph.RefreshAudio=()=>Run(()=>{
+   RefreshDevices();graph.Notify("Devices refreshed");
+   if(inputRecallEnabled&&draft.InputRoutes.Count>0)RefreshInputLinks();
+  });
+  Controls.Add(graph);
   Disposed+=(s,e)=>{
    foreach(var n in microphones.Values)n.StopMeter();
    foreach(var n in microphones.Values.Concat(applications.Values))n.Disconnect();

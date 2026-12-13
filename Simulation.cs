@@ -34,12 +34,12 @@ class Audio {
 partial class Mixer {
  public void CheckMix(){
   LoadPreset(presets[1]);
-  if(curve.SelectedIndex!=1||Gain(1)!=0.01f||Gain(5)!=0.25f||Gain(50)!=25f)throw new Exception("Quadratic mapping failed");
+  if(curve!=1||Gain(1)!=0.01f||Gain(5)!=0.25f||Gain(50)!=25f)throw new Exception("Quadratic mapping failed");
   for(int k=0;k<3;k++){
-   curve.SelectedIndex=k;
+   curve=k;
    for(int i=0;i<=100;i++)if(Position(Gain(i))!=i)throw new Exception("Inverse curve failed");
   }
-  curve.SelectedIndex=1;
+  curve=1;
   if(dirty||draft.Channels[0].Value!=70||Audio.first.Writes!=0)throw new Exception("Curve changed levels");
   Console.WriteLine("All curve positions and unchanged draft OK");
   var c=draft.Channels.Find(x=>x.Name=="Discord");
@@ -50,28 +50,24 @@ partial class Mixer {
   if(Audio.first.Writes!=1||Audio.other.Writes!=0||Audio.second.Value!=32)throw new Exception("Session handling failed");
   Audio.current="1";Sync();
   if(timer.Enabled||running!=null)throw new Exception("Stop failed");
-  if(Audio.masterWrites!=0||master.Value!=44)throw new Exception("Unexpected master write");
-  master.Value=35;masterMute.Checked=true;
-  if(Audio.device.Value!=35||!Audio.device.Muted||draft.Master!=null)throw new Exception("Live master failed");
-  remember.Checked=true;var snapshot=Snapshot();
-  Audio.device.Value=22;Audio.device.Muted=false;ReadMaster();
-  if(master.Value!=22||masterMute.Checked||draft.Master.Value!=35)throw new Exception("External update failed");
+  if(Audio.masterWrites!=0||Audio.Master("2").Value!=44)throw new Exception("Unexpected master write");
+  draft.Master=Audio.Master("2",35,true);
+  var snapshot=Snapshot();
+  Audio.device.Value=22;Audio.device.Muted=false;
+  if(draft.Master.Value!=35)throw new Exception("External update changed draft");
   ApplyMix();
   if(Audio.device.Value!=35||!Audio.device.Muted||Audio.first.Value!=66)throw new Exception("Master recall failed");
   Audio.device.Value=19;Sync();
   if(Audio.device.Value!=19)throw new Exception("Master was reapplied");
-  var line=rows.Controls[0];
-  var slide=(TrackBar)line.Controls[1];
-  var toggle=(CheckBox)line.Controls[3];
-  slide.Value=18;
+  c.Value=Gain(18);AdjustApp(c,false);
   if(Audio.first.Value!=3.24f||Audio.second.Value!=3.24f||!Audio.first.Muted||Audio.other.Writes!=0)throw new Exception("Slider isolation failed");
-  toggle.Checked=true;toggle.Checked=false;
+  c.Muted=false;AdjustApp(c,true);
   if(Audio.first.Muted||Audio.second.Muted||Audio.first.Value!=3.24f||Audio.other.Writes!=0)throw new Exception("Mute isolation failed");
   Audio.late=false;Sync();Audio.late=true;Audio.second.Value=90;Sync();
   if(Audio.second.Value!=3.24f||Audio.second.Muted)throw new Exception("Stale preset overwrote live change");
   Console.WriteLine("App slider, mute, multiple sessions and late playback OK");
-  target.SelectedIndex=0;
-  if(draft.Master!=null||remember.Checked||snapshot.Master.Value!=35)throw new Exception("Device isolation failed");
+  LoadPreset(presets[0]);
+  if(draft.Master!=null||snapshot.Master.Value!=35)throw new Exception("Device isolation failed");
   Console.WriteLine("Master read, live volume, mute, recall and device isolation OK");
   Console.WriteLine("Simulated switching, levels, mute, exclusions and late sessions OK");
  }

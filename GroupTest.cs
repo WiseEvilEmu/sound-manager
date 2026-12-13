@@ -13,6 +13,9 @@ sealed partial class Patchbay {
   if(left.Count!=1||left[0]!=group)throw new Exception("Consolidation failed");
   group.Group.Expanded=true;Reflow();
   if(left.Count!=3||left[1]!=a||left[2]!=b)throw new Exception("Expansion failed");
+  a.Hidden=true;Arrange(new[]{a},new[]{b},new Port[0]);
+  if(!left.SequenceEqual(new[]{group,b})||group.Members.Count!=2||!a.Routes.Contains("speakers"))throw new Exception("Hidden group member leaked or lost routing");
+  a.Hidden=false;Arrange(new[]{a},new[]{b},new Port[0]);
   Groups.Clear();Reflow();
   if(!left.SequenceEqual(new[]{a,b})||a.Child||b.Child)throw new Exception("Combined sources missing");
   var many=Enumerable.Range(1,10).Select(i=>new Port{Name="App "+i}).ToList();

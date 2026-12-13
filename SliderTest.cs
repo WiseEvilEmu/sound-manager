@@ -32,25 +32,22 @@ partial class Mixer {
     m.selfId=-1; // The silent test session belongs to this process.
     string name=Process.GetCurrentProcess().ProcessName;
     if(name!="SliderTest")throw new Exception("Use SliderTest.exe");
-    m.target.SelectedItem=m.target.Items.Cast<Output>().First(d=>d.Id!=id);
-    m.Add(name,70,false,false);m.DrawRows();m.UpdateActivity();
-    var row=m.rows.Controls[m.rows.Controls.Count-1];
-    var slider=row.Controls.OfType<TrackBar>().Single();
-    var mute=row.Controls.OfType<CheckBox>().Single(x=>x.Text=="Mute");
+    m.SelectPresetOutput(m.outputs.First(d=>d.Id!=id));
+    m.Add(name,70,false,false);m.UpdateActivity();
+    var app=m.applications[name];
     var meter=m.meters.Single(p=>p.Value==name).Key;
     var v=(Volume)meter;
     var before=Audio.Read(v);
     try{
      foreach(int position in new[]{0,1,2,3,5,10,50,100,1}){
-      slider.Value=position;
+      m.Turn(app,position,false);
       var read=Audio.Read(v);
-      if(Math.Abs(read.Value-position*position/100f)>0.00005f||read.Muted!=before.Muted)throw new Exception("Volume mismatch "+m.status.Text);
-      Console.WriteLine(position+"% slider -> "+read.Value+"% gain");
+      if(Math.Abs(read.Value-position*position/100f)>0.00005f||read.Muted!=before.Muted)throw new Exception("Volume mismatch "+m.status);
+      Console.WriteLine(position+"% knob -> "+read.Value+"% gain");
      }
-     mute.Checked=!before.Muted;
-     if(Audio.Read(v).Muted==before.Muted||Math.Abs(Audio.Read(v).Value-0.01f)>0.00005f)throw new Exception("Mute mismatch "+m.status.Text);
+     m.Turn(app,app.Volume,true);
+     if(Audio.Read(v).Muted==before.Muted||Math.Abs(Audio.Read(v).Value-0.01f)>0.00005f)throw new Exception("Mute mismatch "+m.status);
      Console.WriteLine("Silent session verified via Windows: volume "+Audio.Read(v).Value+" muted "+Audio.Read(v).Muted+" across output selection");
-     var app=m.applications[name];
      if(!app.Routes.Contains(id))throw new Exception("Graph missing active route");
      m.Turn(app,25,false);
      if(Math.Abs(Audio.Read(v).Value-6.25)>0.01)throw new Exception("Knob failed");
@@ -61,7 +58,7 @@ partial class Mixer {
      if(Audio.Read(v).Muted||!app.Connected.Contains(id))throw new Exception("Wire restore failed");
     }finally{Audio.Write(v,before);}
     int pid=Process.GetCurrentProcess().Id;
-    var dest=m.endpoints.Values.First(x=>!x.Virtual&&x.Id!=id);
+    var dest=m.endpoints.Values.First(x=>!x.Stream&&!x.Virtual&&x.Id!=id);
     var node=m.applications[name];
     using(var policy=new AppPolicy()){
      if(Enumerable.Range(0,3).Any(r=>policy.Read(pid,r)!=""))throw new Exception("Test process already pinned");

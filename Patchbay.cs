@@ -11,12 +11,19 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  Port wireFrom,wireTo;
  Point minus,wireStart,wireEnd;
  bool adding,dragExtra;
- Rectangle AddButton{get{return new Rectangle(Width-295,85,144,30);}}
+ public Action StreamSetup;
+ Rectangle StreamButton{get{return new Rectangle(Width-316,85,92,30);}}
+ Rectangle AddButton{get{return new Rectangle(Width-216,85,112,30);}}
+ public void RevealOutput(Port output){
+  int index=outputs.IndexOf(output);
+  if(index>=0&&(index<scrollB||index>=scrollB+Rows)){scrollB=index;LayoutNodes();}
+ }
  public Action<Port,int,bool> Change;
  public Action<Port,int> ChangeGain;
  bool adjustingGain;
  public Action<Port> ToggleMeter,MeterOptions;
- public Action RefreshAudio,Editor;
+ public Action RefreshAudio,ManageApps,StopMonitoring;
+ readonly Rectangle appButton=new Rectangle(167,85,124,30);
  readonly Color bg=C(14,18,25),card=C(28,35,46),line=C(48,59,74),text=C(239,245,250),sub=C(161,177,197),mint=C(82,232,187),amber=C(255,191,96);
  readonly Color[] palette={C(86,224,187),C(150,156,255),C(255,176,105),C(92,193,255),C(239,135,196),C(193,221,108)};
  readonly Font small=new Font("Segoe UI",9),bold=new Font("Segoe UI",10,FontStyle.Bold),title=new Font("Segoe UI",16,FontStyle.Bold),mono=new Font("Consolas",9),tiny=new Font("Consolas",8);
@@ -41,9 +48,9 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  public void Notify(string message){notice=message;until=DateTime.UtcNow.AddSeconds(8);Invalidate();}
  public void Arrange(IEnumerable<Port> a,IEnumerable<Port> m,IEnumerable<Port> d){
   if(turn!=null||cable!=null)return;
-  apps=a.OrderByDescending(n=>n.Routes.Count>0).ThenByDescending(n=>n.Queued).ThenBy(n=>n.Name).ToList();
+  apps=a.Where(n=>!n.Hidden).OrderByDescending(n=>n.Routes.Count>0).ThenByDescending(n=>n.Queued).ThenBy(n=>n.Name).ToList();
   inputs=m.OrderBy(n=>n.Virtual).ThenBy(n=>n.Name).ToList();
-  outputs=d.Where(n=>!n.Virtual).OrderByDescending(n=>n.Default).ThenByDescending(n=>apps.Concat(inputs).Any(x=>x.Assigned.Contains(n.Id))).ThenBy(n=>n.Name).ToList();
+  outputs=d.Where(n=>!n.Virtual).OrderByDescending(n=>n.Default).ThenByDescending(n=>n.Stream).ThenByDescending(n=>apps.Concat(inputs).Any(x=>x.Assigned.Contains(n.Id))).ThenBy(n=>n.Name).ToList();
   LayoutNodes();
  }
  const int top=126,step=95,w=370;
@@ -61,7 +68,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    n.Color=palette[(scrollA+i)%palette.Length];
   }
   for(int i=0;i<right.Count;i++){
-   var n=right[i];n.Box=new Rectangle(Width-32-w,top+step*i,w,86);n.Color=mint;
+   var n=right[i];n.Box=new Rectangle(Width-32-w,top+step*i,w,86);n.Color=n.Stream?palette[1]:mint;
   }
   if(!ValidWire())ClearWire();
   Invalidate();
@@ -139,6 +146,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   if(n.NeedsRestart)name="!  "+name;
   if(n.Virtual)name="Virtual  /  "+name;
   if(n.Output&&n.Default)name="★  "+name;
+  if(n.Stream)name="◉  "+name;
   if(n.Input&&n.Monitor!=null)name="●  "+name;
   if(n.Group!=null)GroupTitle(g,n);
   else{
@@ -227,25 +235,25 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
  }
  Rectangle StopInputs{get{return new Rectangle(Width/2-121,85,242,30);}}
- Rectangle Presets{get{return new Rectangle(Width-170,17,138,36);}}
- Rectangle RefreshButton{get{return new Rectangle(Width-272,17,90,36);}}
+ Rectangle RefreshButton{get{return new Rectangle(Width-122,17,90,36);}}
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
   using(var b=new SolidBrush(C(38,45,57)))for(int x=16;x<Width;x+=22)for(int y=140;y<Height-52;y+=22)g.FillRectangle(b,x,y,2,2);
   using(var b=new SolidBrush(mint))for(int i=0;i<5;i++){int h=new[]{10,22,32,17,9}[i];g.FillRectangle(b,32+i*6,35-h/2,4,h);}
   T(g,"Sound Manager",title,text,76,9,215,50);
-  T(g,"/   ROUTING",mono,sub,263,9,130,52);
   int monitored=inputs.Count(n=>n.Monitor!=null||n.LiveMeter!=null);
   if(monitored>0)Chip(g,StopInputs,"Stop live inputs ("+monitored+")",true);
   else T(g,"PEAK   /   dBFS",mono,sub,Width/2-80,85,160,30,true);
-  T(g,"PRESET",mono,sub,Width/2-236,17,62,36);
-  Chip(g,RefreshButton,"Refresh",false);Chip(g,Presets,"Preset mixer",true);
+  T(g,"PRESET",mono,sub,Width/2-270,17,62,36);
+  Chip(g,RefreshButton,"Refresh",false);
   using(var p=new Pen(line)){g.DrawLine(p,0,70,Width,70);g.DrawLine(p,0,Height-44,Width,Height-44);}
   T(g,"SOURCES",bold,text,32,85,83,30);
-  T(g,apps.Count+" apps   ·   "+inputs.Count+" inputs",small,sub,120,85,177,30);
+  T(g,(apps.Count+inputs.Count).ToString(),mono,sub,118,85,46,30);
+  Chip(g,appButton,"Manage apps",false);
   Chip(g,groupButton,"+  Group",false);
+  Chip(g,StreamButton,outputs.Any(n=>n.Stream)?"Stream…":"+ Stream",outputs.Any(n=>n.Stream));
   Chip(g,AddButton,adding?"✓  Add output":"+  Add output",adding);
-  T(g,"OUTPUTS",bold,text,Width-402,85,160,30);
+  T(g,"OUTPUTS",bold,text,Width-402,85,83,30);
   foreach(var n in left){
    if(n.Group!=null&&n.Group.Expanded)continue;
    foreach(string id in n.Assigned){
@@ -286,7 +294,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   int count=visibleSources.Count;
   int total=outputs.Count;
   if(count>SourceRows)T(g,(scrollA+1)+"–"+(scrollA+left.Count)+" / "+count+" ↕",mono,sub,405,85,92,30,true);
-  if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+" / "+total+" ↕",mono,sub,Width-151,85,108,30,true);
+  if(total>Rows)T(g,(scrollB+1)+"–"+(scrollB+right.Count)+"/"+total+" ↕",mono,sub,Width-100,85,72,30,true);
   string hint="Drag to move   ·   Shift-drag to add   ·   Hover a wire and click − to remove   ·   Right-click to reset   ·   ★ Default";
   if(hover!=null){
    hint=(hover.Virtual?"Virtual  /  ":"")+hover.Name+"    /    "+(hover.Output?"Master volume":hover.Input?(hover.Monitor==null?"Drag to an output to monitor":"Right-click to disconnect"):string.Join(", ",outputs.Where(d=>hover.Assigned.Contains(d.Id)).Select(d=>d.Name)));
@@ -299,6 +307,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
    hint=(hover.LiveMeter==null?"Open this input for live levels only":"Stop the live meter for this session")+"   ·   Right-click for startup options";
   if(hover!=null&&Dial(hover).Contains(mouse))hint="Drag up or down to adjust volume. Hold Shift for fine control.";
   if(cable!=null)hint=dragExtra?"Add or remove an extra output":"Move to one output   ·   Hold Shift to add instead";
+  if(hover!=null&&hover.Stream)hint="Stream a copy   ·   Select CABLE Output (VB-Audio Virtual Cable) in OBS or Discord";
   if(wireFrom!=null){
    hint="Remove   "+wireFrom.Name+"   →   "+wireTo.Name;
    if(WillMute!=null&&WillMute(wireFrom,wireTo))
@@ -328,13 +337,15 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   ClearWire();
   if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitor!=null||i.LiveMeter!=null)){
+   StopMonitoring();
    foreach(var input in inputs.Where(i=>i.Monitor!=null))input.Disconnect();
    foreach(var input in inputs.Where(i=>i.LiveMeter!=null))ToggleMeter(input);
-   Notify("Routing meters and input monitoring stopped for this session.");return;
+   Notify("Live inputs stopped. Apply or restart to restore saved microphone connections.");return;
   }
   if(AddButton.Contains(mouse)){adding=!adding;Notify(adding?"Add output mode. Drag to add a device or remove an extra cable.":"Move mode. Drag to replace all connections.");return;}
+  if(StreamButton.Contains(mouse)){StreamSetup();return;}
+  if(appButton.Contains(mouse)){ManageApps();return;}
   if(groupButton.Contains(mouse)){EditGroup(null);return;}
-  if(Presets.Contains(mouse)){Editor();return;}
   if(RefreshButton.Contains(mouse)){RefreshAudio();return;}
   if(n==null)return;
   if(n.Group!=null){
