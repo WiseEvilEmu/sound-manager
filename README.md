@@ -2,13 +2,21 @@
 
 Run SoundManager.exe on Windows. Wave Link is not required.
 
+## Multiple outputs
+
+Drag normally to move an app, input or group to a single output. Hold **Shift** while dragging to add another destination without replacing the first one. Alternatively, turn on **+ Add output** above the output column and drag normally. The button stays highlighted until you turn it off. Repeat on the same extra output to remove just that connection. A **+** marks an additional cable. To keep only one destination, turn off Add output and drag to that destination without Shift.
+
+Windows handles the primary app route. Sound Manager uses Windows process loopback to copy that app’s audio to additional outputs, without writing it to disk. Keep the app open or minimized. Click **Save** to include extra app outputs in the preset and **Apply** to restore them. Idle apps wait until they play. Input monitoring requires confirmation and is never reopened automatically. All monitored destinations share the input knob. Use each output's master knob for its overall level.
+
+Mirroring requires Windows 11 or a Windows build supporting process loopback. Protected audio or exclusive streams may be silent. Different device clocks, processing and wireless latency can cause delay or echo. This is live monitoring, not sample-synchronized playback. System sounds use the Windows default.
+
 ## Groups
 
 Click **+ Group** beside Apps and Inputs. Name the group, check two or more sources and choose **Create group**. Click **Save** to keep the layout in the current preset. Each source belongs to at most one group per preset. Mixed groups appear in both tabs. To add a closed app that is missing from the list, add its process name in Preset mixer first.
 
 - Click a group name to expand or collapse it. Use **Edit** to rename it, change membership or ungroup. Ungrouping leaves playback and routing intact.
 - The group knob shows the highest member knob position and scales the other members proportionally. The meter shows the strongest member peak. Group mute remembers which members were already muted. Expand the group to adjust individual levels and connections.
-- Drag the group connector to route members to one output. Right-click it to reset app assignments and disconnect input monitors. System sounds follow the Windows default. Disconnected inputs are skipped. Multiple solid cables mean members are using different outputs.
+- Drag the group connector to route members to one output. Right-click it to reset app assignments and disconnect input monitors. System sounds follow the Windows default. Disconnected inputs are skipped. Shift-drag adds an output across the group. Expand the group to change one member.
 - Grouping by itself never opens a microphone. When routing a group with inputs, confirm monitoring, choose No to route only apps, or cancel. Only currently monitored inputs respond to the group knob and mute. This controls the monitor feed, not the microphone sent to calls or recordings.
 
 ## Quick presets
@@ -24,7 +32,7 @@ Sound Manager opens on a graph of Windows playback sessions. Apps and recording 
 - Drag an app's round connector onto an output card. Windows saves that app assignment across launches, including its communications role. Right-click an active app to return it to Windows default. An idle app waits for playback while Sound Manager stays open. Right-click to cancel a pending drag.
 - A solid cable represents an open playback session, even if silent. A dashed amber cable shows a requested destination awaiting an active session. Apps may keep their old device until playback restarts. Wave Link can also restore its own assignments. The graph shows Windows sessions and does not infer internal connections within third-party mixers.
 - Drag a knob up or down, hold Shift for finer steps, or use the wheel over the knob. The segmented meters show the strongest session peak per app in dBFS, with a short peak hold. Output knobs control device master volume. App knobs use the curve selected in Preset mixer.
-- On Inputs, drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Each input supports one destination. The knob controls the monitor feed only. Right-click that input or use Stop input monitoring. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Monitoring is never restored automatically. No audio is saved.
+- On Inputs, drag a recording device to a physical output and confirm to start live monitoring. Use headphones to prevent feedback. Shift-drag to monitor on additional devices. The knob controls the monitor feed only. Right-click that input or use Stop input monitoring. Monitoring continues while minimized or editing presets and ends on disconnect or exit. Monitoring is never restored automatically. No audio is saved.
 - Open Preset mixer for preset editing, master recall, detailed input waveforms and app curves. Use Routing to return. Saved app connections use Windows per-app pins. An explicit pin can override a default-device change.
 
 ## Master output
@@ -57,13 +65,13 @@ Keep Sound Manager open so it can apply the mix to new sessions every 1.5 second
 
 ## Scope
 
-Each preset targets one playback device. All sessions with the same process name share one setting. Capture uses the first session per process name. Separate browser tabs, virtual inputs, microphone processing, simultaneous monitor and stream mixes, and mixing an app to several destinations simultaneously are outside this version. The active label identifies the last applied draft. Live app controls update the matching running preset. Apply again for other draft changes.
+Each preset has one default playback device and can include additional destinations per app. All sessions with the same process name share one setting. Capture uses the first session per process name. Separate browser tabs, virtual inputs, microphone processing and separate per-destination mixes are outside this version. The active label identifies the last applied draft. Live app controls update the matching running preset. Apply again for other draft changes.
 
 Presets are stored in %LOCALAPPDATA%\Sound Manager\Presets.xml after the first save. The preceding save is kept as Presets.xml.bak. No installer, network access or startup service is required.
 
 ## Development
 
-Run build.cmd to compile using the Windows .NET Framework 4.x compiler. Run test.cmd for simulated control tests and a silent slider and drag test that adjusts only its own session and restores its default route, plus a read-only audio capture and temporary-file roundtrip check on the two configured devices. Windows Core Audio handles session levels. Default playback selection uses the undocumented Windows IPolicyConfig interface, which may change with OS updates. Switching and session writes are separate operations. If a write fails, earlier changes can remain applied.
+Run build.cmd to compile using the Windows .NET Framework 4.x compiler. Run test.cmd for a silent two-output loopback and recall test, simulated control tests and a silent slider and drag test that adjusts only its own session and restores its default route, plus a read-only audio capture and temporary-file roundtrip check on the two configured devices. Windows Core Audio handles session levels. Default playback selection uses the undocumented Windows IPolicyConfig interface, which may change with OS updates. Switching and session writes are separate operations. If a write fails, earlier changes can remain applied.
 
 ## Live activity
 

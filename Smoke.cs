@@ -63,6 +63,7 @@ partial class Mixer {
    m.title.Text="Test";
    var fake=m.AppNode("IdleTestApp");
    m.Connect(fake,m.endpoints[m.presets[0].DeviceId]);
+   m.ToggleCopy(fake,m.endpoints[m.presets[1].DeviceId]);
    m.RememberOutput(m.endpoints[m.presets[0].DeviceId],new Level{Value=19,Muted=true});
    var savedGroup=new SourceGroup{Name="Studio",Expanded=true};
    savedGroup.Members.Add(new GroupMember{Id="IdleTestApp",Name="IdleTestApp"});
@@ -79,6 +80,7 @@ partial class Mixer {
    if(!m.draft.Groups.Single().Expanded||m.draft.Groups.Single().Members.Count!=2)throw new Exception("Group persistence failed");
    m.draft.Groups[0].Members.Clear();
    if(m.presets[2].Groups[0].Members.Count!=2)throw new Exception("Group copy not isolated");
+   if(m.draft.Channels.Find(x=>x.Name=="IdleTestApp").ExtraOutputs.Single()!=m.presets[1].DeviceId)throw new Exception("Extra output roundtrip failed");
    m.draft.Outputs[0].Value=41;
    if(m.presets[2].Outputs[0].Value!=19)throw new Exception("Draft leaked into saved settings");
    Console.WriteLine("Header save, picker, app routes, output levels and isolated drafts OK");

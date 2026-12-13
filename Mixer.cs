@@ -11,6 +11,7 @@ public class Channel:Level {
  public bool Include;
  // null leaves Windows alone, empty restores the default, otherwise an endpoint ID.
  public string RouteId;
+ public List<string> ExtraOutputs=new List<string>();
 }
 public class DeviceLevel:Level {public string Id;}
 public class GroupMember {
@@ -40,7 +41,7 @@ public class Preset {
   if(Master!=null)p.Master=new Level{Value=Master.Value,Muted=Master.Muted};
   p.Groups=Groups.Select(g=>g.Copy()).ToList();
   p.Outputs=Outputs.Select(x=>new DeviceLevel{Id=x.Id,Value=x.Value,Muted=x.Muted}).ToList();
-  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
+  p.Channels=Channels.Select(c=>new Channel{Name=c.Name,RouteId=c.RouteId,ExtraOutputs=new List<string>(c.ExtraOutputs),Include=c.Include,Value=c.Value,Muted=c.Muted}).ToList();
   return p;
  }
 }

@@ -100,6 +100,7 @@ partial class Mixer {
    c=draft.Channels.Find(x=>Same(x.Name,node.Name));
   }
   c.RouteId=sink==null?"":sink.Id;
+  c.ExtraOutputs.Clear();
   managedRoutes.Add(c.Name);dirty=true;
   if(running!=null&&Same(running.Name,draft.Name)){
    var active=running.Channels.Find(x=>Same(x.Name,c.Name));
@@ -123,7 +124,14 @@ partial class Mixer {
    if(devices.Any(x=>x.Id==level.Id))Audio.Master(level.Id,(int)level.Value,level.Muted);
    else missing.Add("output level");
   }
-  foreach(var n in applications.Values){n.Queued=false;n.Requested=null;}
+  foreach(var n in applications.Values){n.ClearCopies();n.Queued=false;n.Requested=null;}
+  foreach(var c in preset.Channels.Where(x=>x.ExtraOutputs.Count>0)){
+   var node=AppNode(c.Name);
+   foreach(string id in c.ExtraOutputs){
+    if(devices.Any(d=>d.Id==id))node.Extras.Add(id);
+    else missing.Add(c.Name+" (extra output)");
+   }
+  }
   // Only reset assignments previously managed by this editor.
   var assignments=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
   foreach(var name in managedRoutes)assignments[name]="";

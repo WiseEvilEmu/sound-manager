@@ -28,6 +28,7 @@ partial class Mixer {
   client.Start();
   try{
    using(var m=new Mixer()){
+    m.selfId=-1; // The silent test session belongs to this process.
     string name=Process.GetCurrentProcess().ProcessName;
     if(name!="SliderTest")throw new Exception("Use SliderTest.exe");
     m.target.SelectedItem=m.target.Items.Cast<Output>().First(d=>d.Id!=id);

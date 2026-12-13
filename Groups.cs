@@ -36,7 +36,7 @@ partial class Mixer {
   node.Routes.Clear();node.Queued=false;
   int max=0,available=0,muted=0;
   foreach(var child in node.Members){
-   node.Routes.UnionWith(child.Routes);
+   node.Routes.UnionWith(child.Connected);
    node.Queued|=child.Queued;
    node.Signal.Level=Math.Max(node.Signal.Level,child.Signal.Level);
    node.Signal.Hold=Math.Max(node.Signal.Hold,child.Signal.Hold);
@@ -89,7 +89,7 @@ partial class Mixer {
   var failed=new List<string>();
   foreach(var p in members){
    if(!SetRoute(p,dest,true)){failed.Add(p.Name);continue;}
-   if(!p.Input)RecordRoute(p,dest);
+   if(!p.Input){p.ClearCopies();RecordRoute(p,dest);}
   }
   Summarize(node);
   int skipped=node.Members.Count-members.Count;
