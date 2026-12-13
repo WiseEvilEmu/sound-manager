@@ -1,76 +1,81 @@
 # Sound Manager
 
-Route Windows apps and microphones to speakers, headphones, or a stream. Drag wires to change the mix, watch the live meters, and save presets for different setups. Sound Manager runs independently of Wave Link.
+Choose where Windows apps play, set a starting volume for new apps, and save the mix as a preset. Sound Manager runs independently of Wave Link.
 
-![Sound Manager routing graph. Discord, system sounds and WoW feed the headphones. Spotify feeds the speakers. A second wire sends WoW to Stream.](docs/images/routing.png)
+![Streaming preset with Defaults pinned at 15%. Discord and WoW go to headphones, WoW also goes to Stream, Spotify goes to speakers, and Chrome and the microphone have no wires.](docs/images/routing.png)
 
-In this **Streaming** preset, you hear Discord and the game in your headphones. The audience gets only the game. Spotify plays through the speakers, and the microphone has no outgoing wire.
+Follow the wires from **Sources** on the left to **Outputs** on the right. In this example, you hear the game and Discord in your headphones, but the audience hears only the game. Spotify plays through the speakers. Chrome is **Off**, and the microphone has no outgoing wire.
 
-[Get started](#get-started) · [Routing](#route-audio) · [Presets](#save-and-switch-presets) · [Microphones](#microphones) · [Groups](#manage-apps-and-groups) · [Streaming](#stream-to-obs-or-discord) · [Troubleshooting](#troubleshooting)
+[Get started](#get-started) · [Defaults](#defaults) · [Routing](#route-audio) · [Disconnect an app](#disconnect-an-app) · [Presets](#save-and-switch-presets) · [Microphones](#microphones) · [Groups](#manage-apps-and-groups) · [Streaming](#stream-to-obs-or-discord) · [Troubleshooting](#troubleshooting)
 
 ## Get started
 
-If you already have `SoundManager.exe`, open it. To build from source, download or clone this repository on Windows and run these commands in PowerShell from the project folder. The build uses the 64-bit .NET Framework 4.x compiler.
+Open `SoundManager.exe` if you already have a build. To build from source, download or clone this repository on Windows and run these commands in PowerShell from the project folder. The build uses the 64-bit .NET Framework 4.x compiler.
 
 ```powershell
 .\build.cmd
 .\SoundManager.exe
 ```
 
-1. Start playback in an app. Find its card under **Sources** on the left. The segmented bar shows its peak level in dBFS.
-2. Drag the round connector on the card to a device under **Outputs** on the right. The star marks the Windows default.
-3. Drag the app knob up or down to balance it against other apps. The output knob changes the device’s master volume.
-4. Click **Save as…** and give the mix a name. Use **Save** for later changes.
+1. **Set a starting level.** Drag the **Defaults** knob up or down. The example uses 15% so new apps and notifications start quietly. Leave it on **Auto** to keep each app’s Windows volume.
+2. **Choose the shared output.** Drag the round connector on Defaults to your headphones or speakers. The star marks the Windows default device.
+3. **Make an exception.** Start playback, expand **Defaults**, and drag an individual app to another output. Adjust its knob to balance it against the other sources. The knob on the output controls the whole device.
+4. **Save the mix.** Click **Save as…** and give the preset a name. Click **Save** after later edits.
 
-For a second mix, choose **Preset output** in the top dropdown, pick a different device, and click **Apply**. Adjust the wires, then use **Save as…** again to keep both mixes. Applying a preset changes the Windows defaults for media, notifications, and calls.
+## Defaults
+
+**Defaults** stays pinned at the top of Sources as you scroll. New apps join it automatically unless they have separate settings. Click the name to expand or collapse it. The number beside the name counts its members, and the meter shows the strongest peak.
+
+![Defaults expanded to show PowerShell and System sounds at 15%. PowerShell is idle with a route selected, while the System sounds meter is active.](docs/images/defaults.png)
+
+Both entries above share the **15%** knob. **Idle · Route selected** means PowerShell already has a destination for its next sound. The segmented bar shows the current peak in dBFS. **Mute** works independently of the volume knob.
+
+- **Change the shared mix.** Adjust the top card. Its settings also apply to apps that start playing later.
+- **Give an app its own settings.** Expand Defaults and change the individual app’s knob, mute, or wire. To keep an app separate across presets, click **Apps** or **Manage apps**, choose a process, then click **Add** and **Done**.
+- **Control notifications.** System sounds shares the Defaults level, mute, and meter. Windows gives it one notification device. If moving Defaults would change that device, choose **Yes** to move notifications too, **No** to move only apps, or **Cancel** to leave the mix alone. Changing the notification device can move games and media. It leaves the communications device unchanged.
+- **Keep microphones separate.** Recording inputs never join Defaults. Connect each one explicitly before monitoring or streaming it.
+
+Sound Manager applies levels when Windows reports a new audio session, even while minimized. An individual app setting takes priority over Defaults. A short sound can begin before Windows reports the session, so the first few milliseconds may play at the previous volume.
 
 ## Route audio
 
-### Defaults
-
-The **Defaults** card stays at the top of Sources as you scroll. Click its name to see the apps sharing its settings. Its meter shows the strongest peak among them.
-
-![Expanded Defaults card with Browser and Music sharing 24% volume on desktop speakers. Discord has its own headphone route and the microphone stays disconnected.](docs/images/defaults.png)
-
-- Drag **Defaults** to an output to route those apps together, including apps that start playing later. Shift-drag for another output. Right-click the card to return to the Windows default.
-- **Auto** leaves existing app volumes alone until you adjust the knob. The knob sets a shared volume, and **Mute** controls mute independently. Use **Save** to remember these settings for this preset.
-- For an exception, expand **Defaults** and adjust the individual app, or use **Manage apps → Add** to give it separate controls across presets. Apps with saved custom levels, device assignments, extra wires, or group membership stay separate. Hiding an app only changes visibility.
-- Click **×** beside an app’s **Mute** button to return it to **Defaults**. This unpins it across presets. Click **Save** to keep the routing and level reset in this preset. Removing a group member also asks you to confirm the shared layout change.
-- **System sounds** shares the Defaults knob, mute, and peak meter. Expand Defaults to adjust it separately. Click **×** beside its Mute button to return it to Defaults.
-- Microphones stay separate until you connect them. A Stream wire on **Defaults** can send audio from future apps too, so give private apps their own controls first.
-
-Sound Manager listens for new Windows playback sessions even while minimized. It applies the app’s own setting or the shared Defaults level as soon as Windows reports the session. A very short sound can start before that notification arrives.
-
-### Wiring shortcuts
-
-| To | Gesture |
+| Goal | Action |
 | --- | --- |
-| Move a source to one device | Drag to a physical output with **Add output** turned off. This replaces the source’s other wires. |
-| Keep the first device and add another | Hold **Shift** while dragging, or turn on **+ Add output**. A **+** on a wire marks an extra destination. |
-| Remove one connection | Hover over its wire and click the red **−**. |
-| Return an app to the Windows default | Right-click its source card. |
-| Fine-tune a level | Hold **Shift** while dragging a knob, or scroll over it. Choose **Knob response → Cubic** for finer control at low volumes. |
-| See more cards | Scroll the source and output columns independently. Hover over a card to highlight its wires. |
+| Move a source to one device | Turn off **+ Add output** and drag to a physical output. This replaces the other wires. |
+| Play on two devices | Hold **Shift** while dragging, or enable **+ Add output**. A **+** on the wire marks an extra destination. |
+| Send a copy to OBS or Discord | Drag to **Stream · VB-CABLE**. The playback wire stays connected. [Set up streaming](#stream-to-obs-or-discord). |
+| Follow the Windows playback device | Right-click an app or the Defaults card. This clears its extra outputs. |
+| Fine-tune a level | Hold **Shift** while dragging a knob, or scroll over it. Choose **Knob response → Cubic** for finer control near zero. |
+| Trace a wire | Hover over a source or output to highlight its connections. Scroll each column independently. |
 
-![Hovering over the wire from WoW to Stream reveals a red minus. The separate wire to the headphones remains connected.](docs/images/remove-wire.png)
+### Disconnect an app
 
-Clicking **−** here stops the game audio going to Stream. You’ll still hear it in the headphones.
+**Use − on a wire to stop sending audio. Use × on an app to send it back to Defaults.** Returning an app to Defaults can make it audible again.
 
-If you remove an app’s primary connection, Sound Manager promotes another connected playback device when possible. A Stream copy needs a playback device.
+![Red minus on the wire from WoW to Stream. A separate wire still connects WoW to the headphones.](docs/images/remove-wire.png)
 
-**Removing an app’s last wire disconnects it, even while idle.** Sound Manager mutes its Windows sessions and keeps the card separate from Defaults. Click **Save** to keep it disconnected in this preset after a restart. Drag it to a playback device to reconnect, or click **×** to return it to Defaults. Windows may still list a device for a disconnected app.
+Hover over a wire and click the red **−**. Here, removing the Stream wire leaves the game in your headphones. If you remove the primary playback wire, Sound Manager promotes another physical output when possible. A Stream copy needs a playback device, so remove the Stream wire first if it’s the only other destination.
 
-**System sounds** uses the Windows notification device. When moving Defaults to a different playback device, choose **Yes** to move notifications too, **No** to move only apps, or **Cancel** to leave everything in place. Changing the Windows notification device may move games and media. The communications device stays unchanged. System sounds has one destination and is excluded from extra outputs and Stream.
+![Chrome shows Off and Disconnected · Drag to reconnect. The highlighted × beside Off returns Chrome to Defaults.](docs/images/disconnected.png)
+
+Removing the **last wire** from an app disconnects it, even if it’s idle. Click **Save** to keep it disconnected in this preset across restarts. Sound Manager mutes the app’s Windows sessions and keeps its card out of Defaults. Windows may still list a playback device for it.
+
+| Control | Result |
+| --- | --- |
+| **Mute** on a connected app | Silences the app and keeps its wires. Click again to unmute. |
+| **−** on the last wire | The card shows **Off**. Drag it to a playback device to reconnect. |
+| **×** beside Mute or Off | Returns the app to Defaults and unpins it across presets. **Save** keeps the reset in the current preset. Removing a group member asks for confirmation because membership is shared. |
+| Uncheck in **Manage apps** | Hides the card. Playback, routing, and group controls continue. |
 
 ## Save and switch presets
 
 ![Preset menu with Streaming checked, options for output, levels and knob response, and commands to rename or delete the preset.](docs/images/presets.png)
 
-Select a preset in the dropdown to switch immediately. **Save \*** means you have unsaved changes. **Apply** uses the current edits without saving them. Discarding edits can leave live Windows settings in place.
+Select a preset in the dropdown to switch immediately. Applying a preset switches the Windows playback defaults for media, notifications, and calls. **Save \*** means you have unsaved changes. **Apply** uses the current edits without saving them. Discarding edits can leave live Windows settings in place.
 
 | Menu item | What it controls |
 | --- | --- |
-| **Preset output** | The default playback device to use when you apply this mix. |
+| **Preset output** | Choose the device for the draft. Click **Apply** to switch playback, then **Save as…** to keep a second mix. |
 | **Preset levels** | Include the output volume and mute, capture current app levels, or choose which apps get their saved levels back. |
 | **Knob response** | Linear, Quadratic (default), or Cubic. This preference applies across presets. |
 | **Stop active preset** | Stop setting levels on new sessions. Current playback continues. |
@@ -78,13 +83,13 @@ Select a preset in the dropdown to switch immediately. **Save \*** means you hav
 
 **What survives a restart?** Sound Manager restores the wires from the first preset matching the current Windows playback device. If none matches, choose a preset manually. Click **Apply** to recall the full mix, including saved levels.
 
-- A wire you drag to a specific device stays tied to that device. When you save a visible app with one automatically detected playback destination, it follows the preset default if it was using the Windows default. Otherwise it keeps its device.
-- Saved app wires stay visible while idle. Playback and extra copies resume when the app has an audio session.
+- Defaults keeps its own volume, mute, and destinations per preset. Apps that share these settings continue to follow the group when you save. A wire you drag to a specific device stays tied to that device.
+- Saved app wires stay visible while idle. Extra copies resume when playback starts. Apps saved as **Off** stay disconnected in that preset.
 - Microphone wires, gain, monitor level, and mute are saved per preset. Group layout and app visibility are shared across presets.
 
 ## Microphones
 
-![Wave:3 input card showing the IN badge, Meter button, gain at plus 3 dB, peak meter and monitor knob.](docs/images/microphone.png)
+![Wave:3 input card showing the IN badge, Meter button, gain at 0 dB, peak meter and monitor knob.](docs/images/microphone.png)
 
 **Check the signal.** Click **Meter** on an unconnected input to open it for live levels without sending audio anywhere. Click **Live** to stop. Right-click either button to enable or disable automatic metering for one microphone at startup. The microphone stays open while minimized.
 
@@ -99,9 +104,9 @@ Select a preset in the dropdown to switch immediately. **Save \*** means you hav
 
 Use **Manage apps** to pick a running app or enter a process name such as `Spotify.exe`. Click **Add**, then **Done** to keep it visible while idle. Uncheck an app to hide it, or choose **Show all**. Hidden apps keep playing and still respond to group controls. Sessions with the same process name share a setting.
 
-![Expanded Game and chat group with a 72 percent group knob, WoW at 58 percent and Discord at 72 percent.](docs/images/group.png)
+![Pinned Defaults at 15% above an expanded Game and chat group. WoW is at 58% and Discord at 72%.](docs/images/group.png)
 
-Click **+ Group**, name the group, select at least two sources, and click **Create group**. Click its name to expand or collapse it. Use **Edit** to change membership, rename, or ungroup.
+Use a custom group to keep different member volumes in proportion. Click **+ Group**, name the group, select at least two sources, and click **Create group**. Click its name to expand or collapse it. Use **Edit** to change membership, rename, or ungroup.
 
 - The group knob shows the highest member setting and scales the others proportionally. In this example, lowering the group keeps the WoW knob below the Discord knob. The meter shows the strongest peak.
 - Group mute remembers which members were already muted. Grouping alone never opens a microphone.
@@ -112,9 +117,12 @@ Click **+ Group**, name the group, select at least two sources, and click **Crea
 To recreate the game-only stream shown above, keep your headphones as the playback device and send a copy of the game through [VB-CABLE](https://vb-audio.com/Cable/).
 
 1. Click **+ Stream** for setup instructions if the cable is missing. After installing the driver, restart Windows if needed and click **Refresh**.
-2. Click **Stream…** to locate **Stream · VB-CABLE**. Drag the game onto it. Stream automatically adds a copy, so the headphone wire stays connected.
+2. Click **Stream…** to locate **Stream · VB-CABLE**. If the game is inside Defaults, expand the group and drag the game itself onto Stream. Stream automatically adds a copy, so the headphone wire stays connected.
 3. In OBS, Discord, or another receiving app, select **CABLE Output (VB-Audio Virtual Cable)** as the recording input.
 4. Check the receiving app’s meter, then click **Save** in Sound Manager. Keep Sound Manager running or minimized.
+
+> [!IMPORTANT]
+> Connecting **Defaults** to Stream can share audio from future apps, including private notifications played by those apps. Windows **System sounds** stays on its notification device and never goes to Stream or extra outputs.
 
 Every app listening to **CABLE Output** receives the same mix. Leave the receiving app out of its own mix to prevent echo. Add a microphone wire to Stream only if you want those listeners to hear it.
 
@@ -123,7 +131,8 @@ Every app listening to **CABLE Output** receives the same mix. Leave the receivi
 | Symptom | What to check |
 | --- | --- |
 | A wire moved but the sound didn’t | An amber **!** means Windows still reports the old output. Hover over the source, restart playback, and check **Windows mixer** and the app’s own output setting. |
-| An app is idle or missing | Start playback and click **Refresh**. Windows must expose an audio session before live metering and volume changes work. Check **Manage apps** for hidden entries. |
+| An app is idle or missing | Expand **Defaults** and any custom groups. Start playback and click **Refresh**. Windows must expose an audio session before live metering and volume changes work. Check **Manage apps** for hidden entries. |
+| An app is silent after restarting | Check for **Off**. Drag the app to an output or click **×** to rejoin Defaults, then **Save**. |
 | A saved device is missing | Reconnect it and click **Refresh**. Sound Manager matches exact device IDs. If the device was reinstalled with a new ID, reconnect the wire and save. |
 | A second output is silent or delayed | App copies require Windows process loopback support, available on Windows 11. Protected or exclusive audio may be silent. Wireless latency and independent device clocks can cause delay. |
 | Extra outputs stop when the window closes | Keep Sound Manager open or minimized for copies, microphone monitoring, and level changes on new sessions. Windows retains device settings and app assignments after exit. |
@@ -132,7 +141,7 @@ Every app listening to **CABLE Output** receives the same mix. Leave the receivi
 
 Sound Manager stores presets in `%LOCALAPPDATA%\Sound Manager\Presets.xml`. The previous save is in `Presets.xml.bak`. Audio is processed live and never written to disk.
 
-Run `.\test.cmd` for simulated mix checks, silent Windows routing and loopback tests, layout checks, and preset round trips. The hardware tests expect the configured playback devices to be available. They use temporary presets and a silent test app.
+Run `.\test.cmd` for simulated mix checks, silent Windows routing and loopback tests, layout checks, and preset round trips. Close Sound Manager first so its live Defaults settings don’t override the test sessions. The hardware tests expect the configured playback devices to be available. They use temporary presets and a silent test app.
 
 Windows Core Audio handles session levels. Switching playback devices uses the undocumented Windows `IPolicyConfig` interface. Device and session changes happen separately, so a failed change can leave earlier adjustments in place.
 
