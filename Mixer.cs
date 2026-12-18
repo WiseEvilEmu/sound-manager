@@ -292,7 +292,7 @@ partial class Mixer:Form {
   Text="Sound Manager";Font=new Font("Segoe UI",10);BackColor=Color.White;ForeColor=ink;
   StartPosition=FormStartPosition.CenterScreen;
   SetupCurve();
-  FormClosing+=(s,e)=>e.Cancel=!Discard();
+  FormClosing+=(s,e)=>{if(e.CloseReason==CloseReason.UserClosing)e.Cancel=!Discard();};
   timer.Tick+=(s,e)=>{try{Sync();}catch(Exception ex){Stop();status="Monitoring stopped. "+ex.Message;}};
   Disposed+=(s,e)=>timer.Dispose();
   SetupActivity();
@@ -312,9 +312,5 @@ partial class Mixer:Form {
   var initial=presets[0];
   try{string current=Audio.Current(1);initial=presets.Find(p=>p.DeviceId==current)??initial;}catch(Exception){}
   LoadPreset(initial);
- }
- [STAThread]static void Main(){
-  Application.EnableVisualStyles();
-  try{Application.Run(new Mixer());}catch(Exception ex){MessageBox.Show(ex.GetBaseException().Message,"Sound Manager");}
  }
 }

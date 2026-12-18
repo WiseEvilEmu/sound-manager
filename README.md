@@ -10,7 +10,11 @@ Follow the wires from **Sources** on the left to **Outputs** on the right. In th
 
 ## Get started
 
-Open `SoundManager.exe` if you already have a build. To build from source, download or clone this repository on Windows and run these commands in PowerShell from the project folder. The build uses the 64-bit .NET Framework 4.x compiler.
+Run `SoundManagerSetup.exe` to install for your Windows account. Select the sign-in option to start in the system tray automatically. Open **Sound Manager** from Start or click the mint waveform near the clock. Windows may put it under **Show hidden icons**.
+
+Closing or minimizing the window keeps routing, live inputs, and unsaved edits active. Right-click the tray icon to switch presets, open Windows mixer, stop live inputs, change **Start with Windows**, or **Exit Sound Manager**. Save edits before signing out. To uninstall, exit first and use Windows **Installed apps**. Your saved settings stay in place.
+
+You can also run `SoundManager.exe` directly. To build from source, download or clone this repository on Windows and run these commands in PowerShell from the project folder. The build uses the 64-bit .NET Framework 4.x compiler.
 
 ```powershell
 .\build.cmd
@@ -135,13 +139,15 @@ Every app listening to **CABLE Output** receives the same mix. Leave the receivi
 | An app is silent after restarting | Check for **Off**. Drag the app to an output or click **×** to rejoin Defaults, then **Save**. |
 | A saved device is missing | Reconnect it and click **Refresh**. Sound Manager matches exact device IDs. If the device was reinstalled with a new ID, reconnect the wire and save. |
 | A second output is silent or delayed | App copies require Windows process loopback support, available on Windows 11. Protected or exclusive audio may be silent. Wireless latency and independent device clocks can cause delay. |
-| Extra outputs stop when the window closes | Keep Sound Manager open or minimized for copies, microphone monitoring, and level changes on new sessions. Windows retains device settings and app assignments after exit. |
+| Extra outputs stop after Exit | Keep Sound Manager running in the tray for copies, microphone monitoring, and level changes on new sessions. Windows retains device settings and app assignments after exit. |
 
 ## Files and development
 
+To build the per-user installer, run `.\package.cmd` with Inno Setup 6 on your PATH or set the `ISCC` environment variable to the full path of `ISCC.exe`. This builds the mixer and produces `SoundManagerSetup.exe`. Pass `--tray` to the mixer to launch in the background.
+
 Sound Manager stores presets in `%LOCALAPPDATA%\Sound Manager\Presets.xml`. The previous save is in `Presets.xml.bak`. Audio is processed live and never written to disk.
 
-Run `.\test.cmd` for simulated mix checks, silent Windows routing and loopback tests, layout checks, and preset round trips. Close Sound Manager first so its live Defaults settings don’t override the test sessions. The hardware tests expect the configured playback devices to be available. They use temporary presets and a silent test app.
+Run `.\test.cmd` for simulated mix checks, silent Windows routing and loopback tests, layout checks, and preset round trips. Choose **Exit Sound Manager** from the tray first so its live Defaults settings don’t override the test sessions. The hardware tests expect the configured playback devices to be available. They use temporary presets and a silent test app.
 
 Windows Core Audio handles session levels. Switching playback devices uses the undocumented Windows `IPolicyConfig` interface. Device and session changes happen separately, so a failed change can leave earlier adjustments in place.
 

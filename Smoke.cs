@@ -141,8 +141,35 @@ partial class Mixer {
   }
   File.Delete(file);File.Delete(file+".bak");
  }
+ static void CheckTray(){
+  file=Path.GetFullPath("smoke-"+Guid.NewGuid()+".xml");
+  using(var signal=new System.Threading.AutoResetEvent(false))
+  using(var m=new Mixer()){
+   m.SetupTray(true,signal);
+   m.Show();Application.DoEvents();
+   if(m.Visible||!m.tray.Visible||!m.pulse.Enabled||m.watcher==null)throw new Exception("Tray startup");
+   signal.Set();
+   var timeout=System.Diagnostics.Stopwatch.StartNew();
+   while(!m.Visible&&timeout.ElapsedMilliseconds<2000){Application.DoEvents();System.Threading.Thread.Sleep(10);}
+   if(!m.Visible||m.WindowState==FormWindowState.Minimized)throw new Exception("Tray activation");
+   m.WindowState=FormWindowState.Minimized;
+   timeout.Restart();
+   while(m.Visible&&timeout.ElapsedMilliseconds<2000){Application.DoEvents();System.Threading.Thread.Sleep(10);}
+   if(m.Visible)throw new Exception("Minimize to tray");
+   m.OpenMixer();Application.DoEvents();
+   if(!m.Visible||m.WindowState==FormWindowState.Minimized)throw new Exception("Restore from minimize");
+   m.dirty=true;
+   m.Close();Application.DoEvents();
+   if(m.Visible||m.IsDisposed||!m.pulse.Enabled||!m.dirty)throw new Exception("Close to tray");
+   m.dirty=false;
+   m.ExitMixer();
+   if(!m.IsDisposed||m.tray.Visible)throw new Exception("Tray exit");
+  }
+  Console.WriteLine("Tray startup, activation, minimize, close and exit OK");
+ }
  [STAThread]public static void Smoke(){
   Application.EnableVisualStyles();
+  CheckTray();
   CheckGroups();
   CheckDefaults();
   CheckRemoveApp();

@@ -185,6 +185,6 @@ partial class Mixer {
  partial void SetupActivity(){
   pulse.Tick+=(s,e)=>UpdateActivity();
   Shown+=(s,e)=>pulse.Start();
-  Disposed+=(s,e)=>{pulse.Dispose();if(watcher!=null)watcher.Dispose();ClearMeters();};
+  Disposed+=(s,e)=>{pulse.Dispose();if(watcher!=null){watcher.Dispose();watcher=null;}ClearMeters();};
  }
 }

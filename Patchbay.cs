@@ -339,6 +339,12 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
  }
  Port Hit(Point p){return left.Concat(right).FirstOrDefault(n=>Rectangle.Inflate(n.Box,11,0).Contains(p));}
  protected override void OnResize(EventArgs e){base.OnResize(e);if(apps!=null)LayoutNodes();}
+ public void StopLiveInputs(){
+   StopMonitoring();
+   foreach(var input in inputs.Where(i=>i.Monitoring))input.Disconnect();
+   foreach(var input in inputs.Where(i=>i.LiveMeter!=null))ToggleMeter(input);
+   Notify("Live inputs stopped. Apply or restart to restore saved microphone connections.");
+ }
  protected override void OnMouseDown(MouseEventArgs e){
   Focus();mouse=origin=e.Location;
   var n=Hit(mouse);
@@ -355,10 +361,7 @@ sealed partial class Patchbay:System.Windows.Forms.Control {
   }
   ClearWire();
   if(StopInputs.Contains(mouse)&&inputs.Any(i=>i.Monitoring||i.LiveMeter!=null)){
-   StopMonitoring();
-   foreach(var input in inputs.Where(i=>i.Monitoring))input.Disconnect();
-   foreach(var input in inputs.Where(i=>i.LiveMeter!=null))ToggleMeter(input);
-   Notify("Live inputs stopped. Apply or restart to restore saved microphone connections.");return;
+   StopLiveInputs();return;
   }
   if(AddButton.Contains(mouse)){adding=!adding;Notify(adding?"Add output mode. Drag to add a device or remove an extra cable.":"Move mode. Drag to replace all connections.");return;}
   if(StreamButton.Contains(mouse)){StreamSetup();return;}
